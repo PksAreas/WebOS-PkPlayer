@@ -1,0 +1,16 @@
+{
+  "id": "com.pkplayer.webos",
+  "version": "1.0.0",
+  "vendor": "WebOS-PkPlayer",
+  "type": "web",
+  "main": "index.html",
+  "title": "PkPlayer",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "bgColor": "#0b0f17",
+  "iconColor": "#1b2432",
+  "resolution": "1920x1080",
+  "disableBackHistoryAPI": true,
+  "handlesRelaunch": true,
+  "transparent": false
+}

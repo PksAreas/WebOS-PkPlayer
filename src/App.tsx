@@ -1,0 +1,2020 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowUpDown,
+  Clock,
+  Film,
+  FolderHeart,
+  History,
+  ListVideo,
+  Loader2,
+  Maximize2,
+  Search,
+  Settings,
+  Star,
+  Tv,
+  Tv2,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import {
+  ActiveModal,
+  AppMode,
+  AppSettings,
+  CategoryGroup,
+  Channel,
+  EpgMap,
+  EpgProgram,
+  FocusColumn,
+  PlaylistSource,
+  Series,
+  VodCategory,
+  VodPlaybackState,
+  VodStream,
+  VodWatchEntry,
+} from './types/iptv';
+import {
+  DEFAULT_DEMO_PLAYLIST,
+  DEFAULT_SETTINGS,
+  factoryResetApp,
+  isSetupCompleted,
+  loadActivePlaylistId,
+  loadFavoriteChannels,
+  loadFavorites,
+  loadLastChannel,
+  loadLastChannelId,
+  loadPlaylists,
+  loadRecents,
+  loadSettings,
+  loadVodHistory,
+  loadWatchedEpisodes,
+  markSetupCompleted,
+  saveActivePlaylistId,
+  saveFavoriteChannels,
+  saveFavorites,
+  saveLastChannel,
+  savePlaylists,
+  saveRecents,
+  saveSettings,
+  saveVodHistory,
+  saveWatchedEpisodes,
+} from './services/storage';
+import { loadPlaylistAndEpg } from './services/playlistLoader';
+import { parseM3U } from './services/m3uParser';
+import { getCurrentAndNextProgram, getProgramsForChannel } from './services/xmltvParser';
+import {
+  buildVodStreamUrl,
+  loadSeriesCategories,
+  loadSeries,
+  loadVodCategories,
+  loadVodStreams,
+  loadXtreamChannelsByCategory,
+  XtreamLiveCategory,
+} from './services/xtreamClient';
+import {
+  isBackKey,
+  isDownKey,
+  isEnterKey,
+  isLeftKey,
+  isRightKey,
+  isUpKey,
+  notifyWebOSReady,
+  triggerPlatformBack,
+  WEBOS_KEYS,
+} from './utils/webos';
+import { formatClock, formatRemaining, formatTimeRange } from './utils/time';
+import { VideoPlayer, StreamMeta } from './components/VideoPlayer';
+import { ChannelLogo } from './components/ChannelLogo';
+import { EpgTimeline, getVisibleProgramsInWindow } from './components/EpgTimeline';
+import { FullscreenOsd } from './components/FullscreenOsd';
+import { PlaylistModal } from './components/PlaylistModal';
+import { SearchModal } from './components/SearchModal';
+import { SettingsModal } from './components/SettingsModal';
+import { VodBrowser } from './components/VodBrowser';
+import { SeriesDetailModal } from './components/SeriesDetailModal';
+import { SetupWizardModal } from './components/SetupWizardModal';
+import { VodPlayerOverlay } from './components/VodPlayerOverlay';
+import { FavoritesOrderModal } from './components/FavoritesOrderModal';
+
+interface PreviewBoxRect {
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+}
+
+export const App: React.FC = () => {
+  // ─── Persistência ──────────────────────────────────────────────────────────
+  const [playlists, setPlaylists] = useState<PlaylistSource[]>(() => loadPlaylists());
+  const [activePlaylistId, setActivePlaylistId] = useState<string>(() =>
+    loadActivePlaylistId(loadPlaylists()),
+  );
+  const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
+  const [favorites, setFavorites] = useState<string[]>(() => loadFavorites());
+  const [favoriteChannels, setFavoriteChannels] = useState<Channel[]>(() =>
+    loadFavoriteChannels(),
+  );
+  const [restoredLastChannel, setRestoredLastChannel] = useState<Channel | null>(() =>
+    loadLastChannel(),
+  );
+  const [recents, setRecents] = useState<string[]>(() => loadRecents());
+
+  // ─── IPTV Live ─────────────────────────────────────────────────────────────
+  const [channels, setChannels] = useState<Channel[]>([]);
+  const [liveCategories, setLiveCategories] = useState<XtreamLiveCategory[]>([]);
+  const liveCacheRef = useRef<Record<string, Channel[]>>({});
+  const [loadingLiveGroup, setLoadingLiveGroup] = useState(false);
+  const [epgMap, setEpgMap] = useState<EpgMap>({});
+  const [loadingPlaylist, setLoadingPlaylist] = useState(false);
+  const [loadingStage, setLoadingStage] = useState('Conectando à lista...');
+  const [loadingSourceName, setLoadingSourceName] = useState('');
+  const [playlistError, setPlaylistError] = useState<string | null>(null);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  // ─── Modo principal: live / movies / series ────────────────────────────────
+  const [appMode, setAppMode] = useState<AppMode>('live');
+
+  // ─── VOD estado ────────────────────────────────────────────────────────────
+  const [vodCategories, setVodCategories] = useState<VodCategory[]>([]);
+  const [vodItems, setVodItems] = useState<VodStream[]>([]);
+  const [vodLoading, setVodLoading] = useState(false);
+  const [vodError, setVodError] = useState<string | null>(null);
+  const [vodCategoryId, setVodCategoryId] = useState('');
+  const [vodFocusedIdx, setVodFocusedIdx] = useState(0);
+  const vodCacheRef = useRef<Record<string, VodStream[]>>({});
+
+  // ─── Séries estado ─────────────────────────────────────────────────────────
+  const [seriesCategories, setSeriesCategories] = useState<VodCategory[]>([]);
+  const [seriesItems, setSeriesItems] = useState<Series[]>([]);
+  const [seriesLoading, setSeriesLoading] = useState(false);
+  const [seriesError, setSeriesError] = useState<string | null>(null);
+  const [seriesCategoryId, setSeriesCategoryId] = useState('');
+  const [seriesFocusedIdx, setSeriesFocusedIdx] = useState(0);
+  const [selectedSeries, setSelectedSeries] = useState<Series | null>(null);
+  const seriesCacheRef = useRef<Record<string, Series[]>>({});
+
+  // VOD player (filmes e episódios de séries reproduzidos em tela cheia)
+  const [vodPlayback, setVodPlayback] = useState<VodPlaybackState | null>(null);
+  const [vodHistory, setVodHistory] = useState<VodWatchEntry[]>(() => loadVodHistory());
+  const [watchedEpisodes, setWatchedEpisodes] = useState<Record<string, boolean>>(() =>
+    loadWatchedEpisodes(),
+  );
+
+  // ─── Live TV: navegação ────────────────────────────────────────────────────
+  const [selectedGroup, setSelectedGroup] = useState<string>('ALL');
+  const [selectedChannelId, setSelectedChannelId] = useState<string | null>(null);
+  const [playingChannelId, setPlayingChannelId] = useState<string | null>(null);
+  const [focusedColumn, setFocusedColumn] = useState<FocusColumn>('channels');
+  const [toolbarIndex, setToolbarIndex] = useState<number>(0);
+  const [focusedProgramIndex, setFocusedProgramIndex] = useState<number>(0);
+  const [inspectedProgram, setInspectedProgram] = useState<EpgProgram | null>(null);
+
+  // ─── UI ────────────────────────────────────────────────────────────────────
+  const [viewMode, setViewMode] = useState<'guide' | 'fullscreen' | 'epg_overlay'>('guide');
+  const [osdVisible, setOsdVisible] = useState(true);
+  const [osdActionIndex, setOsdActionIndex] = useState(0);
+  const [activeModal, setActiveModal] = useState<ActiveModal>(() =>
+    isSetupCompleted() ? 'none' : 'setup',
+  );
+  const [muted, setMuted] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [streamMeta, setStreamMeta] = useState<StreamMeta | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [numericEntry, setNumericEntry] = useState('');
+
+  const previewAnchorRef = useRef<HTMLDivElement | null>(null);
+  const [previewRect, setPreviewRect] = useState<PreviewBoxRect | null>(null);
+  const osdTimerRef = useRef<number | null>(null);
+  const numericTimerRef = useRef<number | null>(null);
+
+  // Refs para auto-scroll da barra de grupos
+  const groupsScrollRef = useRef<HTMLDivElement | null>(null);
+  const selectedGroupRef = useRef<HTMLButtonElement | null>(null);
+
+  // ─── Derivados ─────────────────────────────────────────────────────────────
+  const activePlaylist = useMemo(
+    () => playlists.find((p) => p.id === activePlaylistId) || playlists[0],
+    [playlists, activePlaylistId],
+  );
+
+  const favoritesSet = useMemo(() => new Set(favorites), [favorites]);
+
+  // ─── Toast ────────────────────────────────────────────────────────────────
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg);
+  }, []);
+
+  useEffect(() => {
+    if (!toastMsg) return;
+    const t = window.setTimeout(() => setToastMsg(null), 4000);
+    return () => window.clearTimeout(t);
+  }, [toastMsg]);
+
+  // ─── Auto-scroll grupos (Live, Filmes e Séries) ──────────────────────────
+  useEffect(() => {
+    if (focusedColumn === 'groups' && selectedGroupRef.current) {
+      selectedGroupRef.current.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+  }, [selectedGroup, vodCategoryId, seriesCategoryId, appMode, focusedColumn]);
+
+  // ─── Clock 15s ────────────────────────────────────────────────────────────
+  useEffect(() => {
+    notifyWebOSReady();
+    const timer = window.setInterval(() => setNowMs(Date.now()), 15_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // ─── Preview rect ────────────────────────────────────────────────────────
+  useEffect(() => {
+    if (viewMode !== 'guide' || appMode !== 'live') return;
+    const el = previewAnchorRef.current;
+    if (!el) return;
+    const updateRect = () => {
+      const r = el.getBoundingClientRect();
+      setPreviewRect({ top: r.top, left: r.left, width: r.width, height: r.height });
+    };
+    updateRect();
+    const ro = new ResizeObserver(updateRect);
+    ro.observe(el);
+    window.addEventListener('resize', updateRect);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', updateRect);
+    };
+  }, [viewMode, channels.length, appMode]);
+
+  // ─── OSD timer ────────────────────────────────────────────────────────────
+  const refreshOsdTimer = useCallback(() => {
+    setOsdVisible(true);
+    if (osdTimerRef.current) window.clearTimeout(osdTimerRef.current);
+    osdTimerRef.current = window.setTimeout(() => setOsdVisible(false), 5000);
+  }, []);
+
+  useEffect(() => {
+    if (viewMode === 'fullscreen') refreshOsdTimer();
+    return () => {
+      if (osdTimerRef.current) window.clearTimeout(osdTimerRef.current);
+    };
+  }, [viewMode, refreshOsdTimer]);
+
+  // ─── Foco automático em modal ─────────────────────────────────────────────
+  useEffect(() => {
+    if (activeModal === 'none' || activeModal === 'search' || activeModal === 'favorites') return;
+    const t = window.setTimeout(() => {
+      const target =
+        document.querySelector<HTMLElement>('.modal-card [data-modal-autofocus="true"]') ||
+        document.querySelector<HTMLElement>(
+          '.modal-card .modal-toolbar button:not(:disabled), .modal-card input:not([type="hidden"]), .modal-card button:not(:disabled)',
+        );
+      target?.focus();
+    }, 30);
+    return () => window.clearTimeout(t);
+  }, [activeModal]);
+
+  // ─── Carregar lista Live ───────────────────────────────────────────────────
+  const loadSource = useCallback(
+    async (source: PlaylistSource) => {
+      setLoadingPlaylist(true);
+      setLoadingSourceName(source.name);
+      setLoadingStage('Conectando ao servidor e carregando canais...');
+      setPlaylistError(null);
+      liveCacheRef.current = {};
+      try {
+        const res = await loadPlaylistAndEpg(source, settings, setLoadingStage);
+        setChannels(res.channels);
+        setEpgMap(res.epgMap);
+
+        const lastObj = settings.autoPlayLastChannel ? loadLastChannel() : null;
+        const lastId = loadLastChannelId();
+
+        if (res.liveCategories && res.liveCategories.length > 0 && res.initialGroupName) {
+          setLiveCategories(res.liveCategories);
+          liveCacheRef.current[res.initialGroupName] = res.channels;
+          const lastCatExists =
+            lastObj &&
+            res.liveCategories.some((c) => c.category_name === lastObj.group);
+          setSelectedGroup(lastCatExists && lastObj ? lastObj.group : res.initialGroupName);
+        } else {
+          setLiveCategories([]);
+          setSelectedGroup('ALL');
+        }
+
+        setPlaylists((prev) => {
+          const updated = prev.map((p) =>
+            p.id === source.id
+              ? {
+                  ...p,
+                  channelCount: res.channels.length,
+                  epgUrl: res.discoveredEpgUrl || p.epgUrl,
+                  updatedAt: Date.now(),
+                }
+              : p,
+          );
+          savePlaylists(updated);
+          return updated;
+        });
+
+        const initialChannel =
+          (settings.autoPlayLastChannel &&
+            (res.channels.find((c) => c.id === lastId) ||
+              (lastObj && (!lastId || lastObj.id === lastId) ? lastObj : null))) ||
+          res.channels[0] ||
+          null;
+
+        if (initialChannel) {
+          setRestoredLastChannel(initialChannel);
+          setSelectedChannelId(initialChannel.id);
+          setPlayingChannelId(initialChannel.id);
+          saveLastChannel(initialChannel);
+        } else {
+          setSelectedChannelId(null);
+          setPlayingChannelId(null);
+        }
+
+        if (res.epgWarning) {
+          showToast(`Lista carregada (${res.channels.length} canais). Aviso EPG: ${res.epgWarning}`);
+        } else {
+          showToast(`${source.name}: ${res.channels.length} canais carregados.`);
+        }
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Erro ao carregar playlist.';
+        setPlaylistError(message);
+        showToast(message);
+      } finally {
+        setLoadingPlaylist(false);
+      }
+    },
+    [settings, showToast],
+  );
+
+  useEffect(() => {
+    setVodCategories([]);
+    setVodItems([]);
+    setVodCategoryId('');
+    setVodError(null);
+    vodCacheRef.current = {};
+    setSeriesCategories([]);
+    setSeriesItems([]);
+    setSeriesCategoryId('');
+    setSeriesError(null);
+    seriesCacheRef.current = {};
+    if (activePlaylist) loadSource(activePlaylist);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activePlaylistId]);
+
+  // ─── Carregar VOD (filmes) sob demanda por categoria ───────────────────────
+  const loadVodData = useCallback(
+    async (source: PlaylistSource, requestedCatId?: string, forceRefresh = false) => {
+      if (source.type !== 'xtream') {
+        setVodError('VOD disponível apenas para listas Xtream Codes.');
+        setVodItems([]);
+        return;
+      }
+      if (requestedCatId === '__CONTINUE__' || requestedCatId === '__REWATCH__') {
+        setVodCategoryId(requestedCatId);
+        setVodError(null);
+        setVodLoading(false);
+        return;
+      }
+      setVodLoading(true);
+      setVodError(null);
+      try {
+        let cats = vodCategories;
+        if (forceRefresh || cats.length === 0) {
+          cats = await loadVodCategories(source, settings.corsProxy);
+          setVodCategories(cats);
+          if (forceRefresh) vodCacheRef.current = {};
+        }
+
+        const targetCatId = requestedCatId || cats[0]?.category_id || '';
+        if (targetCatId !== vodCategoryId) {
+          setVodCategoryId(targetCatId);
+        }
+
+        if (!targetCatId && cats.length === 0) {
+          setVodItems([]);
+          setVodError('Nenhuma categoria de filmes encontrada neste servidor.');
+          return;
+        }
+
+        if (!forceRefresh && vodCacheRef.current[targetCatId]) {
+          setVodItems(vodCacheRef.current[targetCatId]);
+          return;
+        }
+
+        const items = await loadVodStreams(source, settings.corsProxy, targetCatId);
+        vodCacheRef.current[targetCatId] = items;
+        setVodItems(items);
+      } catch {
+        setVodError('Erro ao carregar filmes. Verifique a conexão com o servidor.');
+        setVodItems([]);
+      } finally {
+        setVodLoading(false);
+      }
+    },
+    [settings.corsProxy, vodCategories, vodCategoryId],
+  );
+
+  // ─── Carregar Séries sob demanda por categoria ────────────────────────────
+  const loadSeriesData = useCallback(
+    async (source: PlaylistSource, requestedCatId?: string, forceRefresh = false) => {
+      if (source.type !== 'xtream') {
+        setSeriesError('Séries disponíveis apenas para listas Xtream Codes.');
+        setSeriesItems([]);
+        return;
+      }
+      if (requestedCatId === '__CONTINUE__' || requestedCatId === '__REWATCH__') {
+        setSeriesCategoryId(requestedCatId);
+        setSeriesError(null);
+        setSeriesLoading(false);
+        return;
+      }
+      setSeriesLoading(true);
+      setSeriesError(null);
+      try {
+        let cats = seriesCategories;
+        if (forceRefresh || cats.length === 0) {
+          cats = await loadSeriesCategories(source, settings.corsProxy);
+          setSeriesCategories(cats);
+          if (forceRefresh) seriesCacheRef.current = {};
+        }
+
+        const targetCatId = requestedCatId || cats[0]?.category_id || '';
+        if (targetCatId !== seriesCategoryId) {
+          setSeriesCategoryId(targetCatId);
+        }
+
+        if (!targetCatId && cats.length === 0) {
+          setSeriesItems([]);
+          setSeriesError('Nenhuma categoria de séries encontrada neste servidor.');
+          return;
+        }
+
+        if (!forceRefresh && seriesCacheRef.current[targetCatId]) {
+          setSeriesItems(seriesCacheRef.current[targetCatId]);
+          return;
+        }
+
+        const items = await loadSeries(source, settings.corsProxy, targetCatId);
+        seriesCacheRef.current[targetCatId] = items;
+        setSeriesItems(items);
+      } catch {
+        setSeriesError('Erro ao carregar séries. Verifique a conexão com o servidor.');
+        setSeriesItems([]);
+      } finally {
+        setSeriesLoading(false);
+      }
+    },
+    [settings.corsProxy, seriesCategories, seriesCategoryId],
+  );
+
+  // Disparar carregamento ao trocar de modo
+  useEffect(() => {
+    if (!activePlaylist) return;
+    if (appMode === 'movies') {
+      loadVodData(activePlaylist, vodCategoryId);
+    } else if (appMode === 'series') {
+      loadSeriesData(activePlaylist, seriesCategoryId);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [appMode]);
+
+  // ─── Carregamento sob demanda de categoria ao vivo (Xtream) ──────────────
+  useEffect(() => {
+    if (
+      !activePlaylist ||
+      activePlaylist.type !== 'xtream' ||
+      liveCategories.length === 0 ||
+      selectedGroup === 'ALL' ||
+      selectedGroup === 'FAV' ||
+      selectedGroup === 'RECENT'
+    ) {
+      return;
+    }
+
+    if (liveCacheRef.current[selectedGroup]) {
+      return;
+    }
+
+    const cat = liveCategories.find((c) => c.category_name === selectedGroup);
+    if (!cat) return;
+
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      setLoadingLiveGroup(true);
+      try {
+        const loaded = await loadXtreamChannelsByCategory(
+          activePlaylist,
+          cat.category_id,
+          cat.category_name,
+          settings.corsProxy,
+        );
+        if (cancelled) return;
+        liveCacheRef.current[selectedGroup] = loaded;
+        setChannels((prev) => {
+          const existingIds = new Set(prev.map((c) => c.id));
+          const additions = loaded.filter((c) => !existingIds.has(c.id));
+          return additions.length ? [...prev, ...additions] : prev;
+        });
+      } catch {
+        if (!cancelled) {
+          showToast(`Erro ao carregar categoria "${selectedGroup}".`);
+        }
+      } finally {
+        if (!cancelled) setLoadingLiveGroup(false);
+      }
+    }, 180);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [activePlaylist, liveCategories, selectedGroup, settings.corsProxy, showToast]);
+
+  const favoriteChannelsOrdered = useMemo(() => {
+    const byId = new Map<string, Channel>();
+    for (const ch of favoriteChannels) byId.set(ch.id, ch);
+    for (const ch of channels) {
+      if (favoritesSet.has(ch.id)) byId.set(ch.id, ch);
+    }
+    return favorites
+      .map((id) => byId.get(id))
+      .filter((ch): ch is Channel => Boolean(ch));
+  }, [channels, favoriteChannels, favorites, favoritesSet]);
+
+  // ─── Live TV: grupos e canais ─────────────────────────────────────────────
+  const groups = useMemo<CategoryGroup[]>(() => {
+    const favCount = favoriteChannelsOrdered.length;
+    const recentCount = channels.filter((c) => recents.includes(c.id)).length;
+
+    if (liveCategories.length > 0) {
+      const list: CategoryGroup[] = [
+        { name: 'Favoritos', count: favCount, kind: 'favorites' },
+        { name: 'Recentes', count: recentCount, kind: 'recent' },
+      ];
+      for (const cat of liveCategories) {
+        const cached = liveCacheRef.current[cat.category_name];
+        list.push({
+          name: cat.category_name,
+          count: cached ? cached.length : -1,
+          kind: 'group',
+        });
+      }
+      return list;
+    }
+
+    const groupCounts = new Map<string, number>();
+    for (const ch of channels) {
+      groupCounts.set(ch.group, (groupCounts.get(ch.group) || 0) + 1);
+    }
+
+    const list: CategoryGroup[] = [
+      { name: 'Todos os Canais', count: channels.length, kind: 'all' },
+      { name: 'Favoritos', count: favCount, kind: 'favorites' },
+      { name: 'Recentes', count: recentCount, kind: 'recent' },
+    ];
+    for (const [name, count] of groupCounts.entries()) {
+      list.push({ name, count, kind: 'group' });
+    }
+    return list;
+  }, [channels, favoriteChannelsOrdered.length, recents, liveCategories]);
+
+  const filteredChannels = useMemo(() => {
+    if (selectedGroup === 'ALL') return channels;
+    if (selectedGroup === 'FAV') {
+      return favoriteChannelsOrdered;
+    }
+    if (selectedGroup === 'RECENT') {
+      const order = new Map(recents.map((id, idx) => [id, idx]));
+      return channels
+        .filter((c) => order.has(c.id))
+        .sort((a, b) => (order.get(a.id) ?? 999) - (order.get(b.id) ?? 999));
+    }
+    return channels.filter((c) => c.group === selectedGroup);
+  }, [channels, selectedGroup, favoriteChannelsOrdered, recents]);
+
+  const selectedChannel = useMemo(
+    () =>
+      channels.find((c) => c.id === selectedChannelId) ||
+      favoriteChannelsOrdered.find((c) => c.id === selectedChannelId) ||
+      (restoredLastChannel?.id === selectedChannelId ? restoredLastChannel : null) ||
+      filteredChannels[0] ||
+      null,
+    [channels, favoriteChannelsOrdered, restoredLastChannel, selectedChannelId, filteredChannels],
+  );
+
+  const playingChannel = useMemo(
+    () =>
+      channels.find((c) => c.id === playingChannelId) ||
+      favoriteChannelsOrdered.find((c) => c.id === playingChannelId) ||
+      (restoredLastChannel?.id === playingChannelId ? restoredLastChannel : null) ||
+      null,
+    [channels, favoriteChannelsOrdered, restoredLastChannel, playingChannelId],
+  );
+
+  const tuneChannel = useCallback(
+    (channel: Channel, openFullscreen = false) => {
+      setRestoredLastChannel(channel);
+      setSelectedChannelId(channel.id);
+      setPlayingChannelId(channel.id);
+      setPaused(false);
+      saveLastChannel(channel);
+      setRecents((prev) => {
+        const next = [channel.id, ...prev.filter((id) => id !== channel.id)].slice(0, 25);
+        saveRecents(next);
+        return next;
+      });
+      if (openFullscreen) {
+        setViewMode('fullscreen');
+        refreshOsdTimer();
+      }
+    },
+    [refreshOsdTimer],
+  );
+
+  const handleActivateChannel = useCallback(
+    (channel: Channel) => {
+      if (playingChannelId === channel.id && settings.defaultFullscreenOnSelect) {
+        setViewMode('fullscreen');
+        refreshOsdTimer();
+      } else {
+        tuneChannel(channel, !settings.defaultFullscreenOnSelect);
+      }
+    },
+    [playingChannelId, settings.defaultFullscreenOnSelect, tuneChannel, refreshOsdTimer],
+  );
+
+  const toggleFavorite = useCallback(
+    (channelId: string) => {
+      const ch =
+        channels.find((c) => c.id === channelId) ||
+        favoriteChannels.find((c) => c.id === channelId);
+      setFavorites((prev) => {
+        const exists = prev.includes(channelId);
+        const next = exists ? prev.filter((id) => id !== channelId) : [...prev, channelId];
+        saveFavorites(next);
+        setFavoriteChannels((prevObjs) => {
+          const nextObjs = exists
+            ? prevObjs.filter((c) => c.id !== channelId)
+            : ch
+            ? [...prevObjs.filter((c) => c.id !== channelId), ch]
+            : prevObjs;
+          saveFavoriteChannels(nextObjs);
+          return nextObjs;
+        });
+        if (ch) {
+          showToast(
+            exists ? `${ch.name} removido dos Favoritos.` : `${ch.name} salvo nos Favoritos. ⭐`,
+          );
+        }
+        return next;
+      });
+    },
+    [channels, favoriteChannels, showToast],
+  );
+
+  const zapRelativeChannel = useCallback(
+    (delta: 1 | -1) => {
+      const pool = filteredChannels.length ? filteredChannels : channels;
+      if (!pool.length) return;
+      const currentIdx = pool.findIndex((c) => c.id === playingChannelId);
+      const nextIdx = currentIdx === -1 ? 0 : (currentIdx + delta + pool.length) % pool.length;
+      tuneChannel(pool[nextIdx], viewMode === 'fullscreen');
+    },
+    [filteredChannels, channels, playingChannelId, tuneChannel, viewMode],
+  );
+
+  const getGroupKey = (g: CategoryGroup) => {
+    if (g.kind === 'all') return 'ALL';
+    if (g.kind === 'favorites') return 'FAV';
+    if (g.kind === 'recent') return 'RECENT';
+    return g.name;
+  };
+
+  const handleImportLocalM3U = useCallback(
+    (name: string, content: string) => {
+      const parsed = parseM3U(content);
+      if (!parsed.channels.length) {
+        showToast('Nenhum canal válido encontrado no arquivo M3U.');
+        return;
+      }
+      const localSource: PlaylistSource = {
+        id: `local-${Date.now()}`,
+        name: `${name} (Local)`,
+        type: 'm3u',
+        url: 'local://imported-file',
+        channelCount: parsed.channels.length,
+        updatedAt: Date.now(),
+      };
+      setPlaylists((prev) => {
+        const withoutDemo = prev.filter((p) => p.type !== 'demo');
+        const next = [localSource, ...withoutDemo];
+        savePlaylists(next);
+        return next;
+      });
+      setActivePlaylistId(localSource.id);
+      saveActivePlaylistId(localSource.id);
+      setLiveCategories([]);
+      liveCacheRef.current = {};
+      setChannels(parsed.channels);
+      setEpgMap({});
+      setSelectedGroup('ALL');
+      setSelectedChannelId(parsed.channels[0].id);
+      setPlayingChannelId(parsed.channels[0].id);
+      setActiveModal('none');
+      showToast(`Arquivo local carregado: ${parsed.channels.length} canais.`);
+    },
+    [showToast],
+  );
+
+  // ─── VOD player: reproduzir filme/episódio em tela cheia ──────────────────
+  const playVod = useCallback((playback: VodPlaybackState) => {
+    setSelectedSeries(null);
+    setVodPlayback(playback);
+    setViewMode('fullscreen');
+  }, []);
+
+  const handleSelectVodEpisodeIndex = useCallback((index: number) => {
+    setVodPlayback((prev) => {
+      if (!prev || !prev.episodes || !prev.episodes[index]) return prev;
+      const chosen = prev.episodes[index];
+      return {
+        ...prev,
+        url: chosen.url,
+        title: `${prev.seriesName ?? ''} — T${prev.seasonNumber ?? 1} E${chosen.episodeNum}${
+          chosen.title ? `: ${chosen.title}` : ''
+        }`,
+        poster: chosen.poster ?? prev.poster,
+        currentEpisodeIndex: index,
+      };
+    });
+  }, []);
+
+  const handleSaveVodProgress = useCallback(
+    (
+      currentTime: number,
+      duration: number,
+      completed: boolean,
+      episodeCompleted?: boolean,
+    ) => {
+      if (!vodPlayback) return;
+
+      if (
+        episodeCompleted &&
+        vodPlayback.kind === 'series' &&
+        vodPlayback.episodes
+      ) {
+        const ep = vodPlayback.episodes[vodPlayback.currentEpisodeIndex ?? 0];
+        if (ep) {
+          const epId = String(ep.id);
+          setWatchedEpisodes((prev) => {
+            if (prev[epId]) return prev;
+            const next = { ...prev, [epId]: true };
+            saveWatchedEpisodes(next);
+            return next;
+          });
+        }
+      }
+
+      if (!vodPlayback.itemId) return;
+      const key = `${vodPlayback.kind}-${vodPlayback.itemId}`;
+      const entry: VodWatchEntry = {
+        key,
+        kind: vodPlayback.kind,
+        id: vodPlayback.itemId,
+        name: vodPlayback.seriesName || vodPlayback.title,
+        poster: vodPlayback.poster,
+        rating: vodPlayback.rating,
+        year: vodPlayback.year,
+        containerExtension: vodPlayback.containerExtension,
+        currentTime,
+        duration,
+        completed,
+        seasonNumber: vodPlayback.seasonNumber,
+        episodeIndex: vodPlayback.currentEpisodeIndex,
+        updatedAt: Date.now(),
+      };
+      setVodHistory((prev) => {
+        const next = [entry, ...prev.filter((h) => h.key !== key)].slice(0, 100);
+        saveVodHistory(next);
+        return next;
+      });
+    },
+    [vodPlayback],
+  );
+
+  // Categorias especiais "Continuar Assistindo" e "Ver Novamente" para Filmes e Séries
+  const vodDisplayCategories = useMemo<VodCategory[]>(
+    () => [
+      { category_id: '__CONTINUE__', category_name: 'Continuar Assistindo' },
+      { category_id: '__REWATCH__', category_name: 'Ver Novamente' },
+      ...vodCategories,
+    ],
+    [vodCategories],
+  );
+
+  const seriesDisplayCategories = useMemo<VodCategory[]>(
+    () => [
+      { category_id: '__CONTINUE__', category_name: 'Continuar Assistindo' },
+      { category_id: '__REWATCH__', category_name: 'Ver Novamente' },
+      ...seriesCategories,
+    ],
+    [seriesCategories],
+  );
+
+  const displayedVodItems = useMemo<VodStream[]>(() => {
+    if (vodCategoryId === '__CONTINUE__' || vodCategoryId === '__REWATCH__') {
+      const wantCompleted = vodCategoryId === '__REWATCH__';
+      return vodHistory
+        .filter((h) => h.kind === 'movie' && h.completed === wantCompleted)
+        .map((h) => ({
+          stream_id: h.id,
+          name: h.name,
+          stream_icon: h.poster,
+          rating: h.rating,
+          year: h.year,
+          container_extension: h.containerExtension,
+        }));
+    }
+    return vodItems;
+  }, [vodCategoryId, vodHistory, vodItems]);
+
+  const displayedSeriesItems = useMemo<Series[]>(() => {
+    if (seriesCategoryId === '__CONTINUE__' || seriesCategoryId === '__REWATCH__') {
+      const wantCompleted = seriesCategoryId === '__REWATCH__';
+      return vodHistory
+        .filter((h) => h.kind === 'series' && h.completed === wantCompleted)
+        .map((h) => ({
+          series_id: h.id,
+          name: h.name,
+          cover: h.poster,
+          rating: h.rating,
+          release_date: h.year ? String(h.year) : undefined,
+        }));
+    }
+    return seriesItems;
+  }, [seriesCategoryId, vodHistory, seriesItems]);
+
+  // ─── Tecla BACK para sair do player VOD ───────────────────────────────────
+  const stopVod = useCallback(() => {
+    setVodPlayback(null);
+    setViewMode('guide');
+  }, []);
+
+  // ─── Setup Wizard & Reset de Fábrica ──────────────────────────────────────
+  const handleCompleteSetup = useCallback(
+    (playlist: PlaylistSource | null) => {
+      markSetupCompleted();
+      if (playlist) {
+        setPlaylists((prev) => {
+          const withoutDemo = prev.filter((p) => p.type !== 'demo');
+          const next = [playlist, ...withoutDemo];
+          savePlaylists(next);
+          return next;
+        });
+        setActivePlaylistId(playlist.id);
+        saveActivePlaylistId(playlist.id);
+      }
+      setActiveModal('none');
+    },
+    [],
+  );
+
+  const handleFactoryReset = useCallback(() => {
+    factoryResetApp();
+    liveCacheRef.current = {};
+    vodCacheRef.current = {};
+    seriesCacheRef.current = {};
+    setLiveCategories([]);
+    setVodCategories([]);
+    setVodItems([]);
+    setVodCategoryId('');
+    setVodError(null);
+    setSeriesCategories([]);
+    setSeriesItems([]);
+    setSeriesCategoryId('');
+    setSeriesError(null);
+    setSelectedSeries(null);
+    setVodPlayback(null);
+
+    setPlaylists([DEFAULT_DEMO_PLAYLIST]);
+    setActivePlaylistId(DEFAULT_DEMO_PLAYLIST.id);
+    setSettings(DEFAULT_SETTINGS);
+    setFavorites([]);
+    setFavoriteChannels([]);
+    setRestoredLastChannel(null);
+    setRecents([]);
+    setVodHistory([]);
+    setWatchedEpisodes({});
+    setSelectedGroup('ALL');
+    setAppMode('live');
+    setViewMode('guide');
+    setFocusedColumn('channels');
+    setActiveModal('setup');
+    showToast('App restaurado para o padrão de fábrica.');
+  }, [showToast]);
+
+  // ─── Navegação por teclado / controle remoto ──────────────────────────────
+  // (os modos VOD delegam para VodBrowser e SeriesDetailModal, que têm seus próprios handlers)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      const isTypingInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+
+      // ── VOD player fullscreen (VodPlayerOverlay trata tudo via capture) ───
+      if (vodPlayback && viewMode === 'fullscreen') {
+        return;
+      }
+
+      // ── Modal aberto ─────────────────────────────────────────────────────
+      if (activeModal !== 'none') {
+        if (
+          activeModal !== 'setup' &&
+          (e.keyCode === WEBOS_KEYS.BACK || e.key === 'Escape' || (isBackKey(e) && !isTypingInput))
+        ) {
+          e.preventDefault();
+          setActiveModal('none');
+          return;
+        }
+        const modalEl = document.querySelector('.modal-card');
+        if (
+          modalEl &&
+          (isDownKey(e) || isUpKey(e) || (!isTypingInput && (isRightKey(e) || isLeftKey(e))))
+        ) {
+          if (tag === 'SELECT' && (isDownKey(e) || isUpKey(e))) return;
+          const focusables = Array.from(
+            modalEl.querySelectorAll<HTMLElement>(
+              'button:not(:disabled), input:not([type="hidden"]):not(:disabled), select:not(:disabled), label.file-upload-btn',
+            ),
+          ).filter((el) => el.offsetParent !== null);
+          if (focusables.length > 0) {
+            e.preventDefault();
+            const currentIdx = focusables.indexOf(document.activeElement as HTMLElement);
+            const delta = isDownKey(e) || isRightKey(e) ? 1 : -1;
+            const nextIdx =
+              currentIdx === -1 ? 0 : (currentIdx + delta + focusables.length) % focusables.length;
+            focusables[nextIdx].focus();
+            focusables[nextIdx].scrollIntoView({ block: 'nearest' });
+          }
+        } else if (isEnterKey(e)) {
+          const activeEl = document.activeElement as HTMLElement | null;
+          if (activeEl?.tagName === 'INPUT' && (activeEl as HTMLInputElement).type === 'checkbox') {
+            e.preventDefault();
+            activeEl.click();
+          } else if (activeEl?.classList.contains('file-upload-btn')) {
+            e.preventDefault();
+            activeEl.click();
+          }
+        }
+        return;
+      }
+
+      // ── Série detalhe aberto ──────────────────────────────────────────────
+      if (selectedSeries) return; // SeriesDetailModal tem seu próprio handler
+
+      if (isTypingInput) return;
+
+      // ── Teclas coloridas (válidas em todos os modos) ───────────────────────
+      if (e.keyCode === WEBOS_KEYS.RED || e.key === 'ColorF0Red') {
+        if (activePlaylist && appMode === 'live') {
+          e.preventDefault();
+          loadSource(activePlaylist);
+        } else if (appMode === 'movies' && activePlaylist) {
+          e.preventDefault();
+          loadVodData(activePlaylist, vodCategoryId || undefined, true);
+        } else if (appMode === 'series' && activePlaylist) {
+          e.preventDefault();
+          loadSeriesData(activePlaylist, seriesCategoryId || undefined, true);
+        }
+        return;
+      }
+      if (e.keyCode === WEBOS_KEYS.GREEN || e.key === 'ColorF1Green') {
+        e.preventDefault();
+        if (appMode === 'live') setActiveModal('search');
+        return;
+      }
+      if (e.keyCode === WEBOS_KEYS.YELLOW || e.key === 'ColorF2Yellow') {
+        if (appMode === 'live') {
+          const targetChannel = viewMode === 'fullscreen' ? playingChannel : selectedChannel;
+          if (targetChannel) {
+            e.preventDefault();
+            toggleFavorite(targetChannel.id);
+            if (viewMode === 'fullscreen') refreshOsdTimer();
+          }
+        }
+        return;
+      }
+      if (e.keyCode === WEBOS_KEYS.BLUE || e.key === 'ColorF3Blue') {
+        e.preventDefault();
+        setActiveModal('playlists');
+        return;
+      }
+
+      // ─── Modos VOD: navegação entre toolbar, sidebar de categorias e grid ──
+      if (appMode === 'movies' || appMode === 'series') {
+        if (e.keyCode === WEBOS_KEYS.MENU) {
+          e.preventDefault();
+          setFocusedColumn('toolbar');
+          return;
+        }
+        if (focusedColumn === 'toolbar') {
+          if (isLeftKey(e)) {
+            e.preventDefault();
+            setToolbarIndex((i) => Math.max(0, i - 1));
+          } else if (isRightKey(e)) {
+            e.preventDefault();
+            if (toolbarIndex < 5) {
+              setToolbarIndex((i) => i + 1);
+            } else {
+              setFocusedColumn('groups');
+            }
+          } else if (isDownKey(e)) {
+            e.preventDefault();
+            setFocusedColumn('groups');
+          } else if (isBackKey(e)) {
+            e.preventDefault();
+            setAppMode('live');
+            setFocusedColumn('groups');
+          } else if (isEnterKey(e)) {
+            e.preventDefault();
+            if (toolbarIndex === 0) {
+              setAppMode('live');
+              setFocusedColumn('groups');
+            } else if (toolbarIndex === 1) {
+              setAppMode('movies');
+              setFocusedColumn('groups');
+            } else if (toolbarIndex === 2) {
+              setAppMode('series');
+              setFocusedColumn('groups');
+            } else if (toolbarIndex === 3) setActiveModal('playlists');
+            else if (toolbarIndex === 4) setActiveModal('search');
+            else if (toolbarIndex === 5) setActiveModal('settings');
+          }
+          return;
+        }
+
+        if (focusedColumn === 'groups') {
+          const cats = appMode === 'movies' ? vodDisplayCategories : seriesDisplayCategories;
+          const activeCatId = appMode === 'movies' ? vodCategoryId : seriesCategoryId;
+          const idx = cats.findIndex((c) => c.category_id === activeCatId);
+
+          if (isUpKey(e)) {
+            e.preventDefault();
+            if (idx <= 0) {
+              setFocusedColumn('toolbar');
+            } else {
+              const nextCat = cats[idx - 1];
+              if (nextCat && activePlaylist) {
+                if (appMode === 'movies') {
+                  setVodCategoryId(nextCat.category_id);
+                  setVodFocusedIdx(0);
+                  loadVodData(activePlaylist, nextCat.category_id);
+                } else {
+                  setSeriesCategoryId(nextCat.category_id);
+                  setSeriesFocusedIdx(0);
+                  loadSeriesData(activePlaylist, nextCat.category_id);
+                }
+              }
+            }
+          } else if (isDownKey(e)) {
+            e.preventDefault();
+            if (idx < cats.length - 1) {
+              const nextCat = cats[idx + 1];
+              if (nextCat && activePlaylist) {
+                if (appMode === 'movies') {
+                  setVodCategoryId(nextCat.category_id);
+                  setVodFocusedIdx(0);
+                  loadVodData(activePlaylist, nextCat.category_id);
+                } else {
+                  setSeriesCategoryId(nextCat.category_id);
+                  setSeriesFocusedIdx(0);
+                  loadSeriesData(activePlaylist, nextCat.category_id);
+                }
+              }
+            }
+          } else if (isLeftKey(e)) {
+            e.preventDefault();
+            setFocusedColumn('toolbar');
+          } else if (isRightKey(e) || isEnterKey(e)) {
+            e.preventDefault();
+            if (appMode === 'movies') setVodFocusedIdx(0);
+            else setSeriesFocusedIdx(0);
+            setFocusedColumn('channels');
+          } else if (isBackKey(e)) {
+            e.preventDefault();
+            setAppMode('live');
+            setFocusedColumn('groups');
+          }
+          return;
+        }
+
+        // Grid focado (focusedColumn === 'channels'): BACK volta para categorias
+        if (isBackKey(e)) {
+          e.preventDefault();
+          setFocusedColumn('groups');
+        }
+        return;
+      }
+
+      // ─── Modo LIVE: fullscreen ────────────────────────────────────────────
+      if (/^[0-9]$/.test(e.key)) {
+        e.preventDefault();
+        const nextDigits = (numericEntry + e.key).slice(0, 4);
+        setNumericEntry(nextDigits);
+        if (viewMode === 'fullscreen') refreshOsdTimer();
+        if (numericTimerRef.current) window.clearTimeout(numericTimerRef.current);
+        numericTimerRef.current = window.setTimeout(() => {
+          const targetNo = Number(nextDigits);
+          const match = channels.find((c) => c.number === targetNo);
+          if (match) {
+            tuneChannel(match, viewMode === 'fullscreen');
+          } else {
+            showToast(`Canal ${targetNo} não encontrado.`);
+          }
+          setNumericEntry('');
+        }, 1400);
+        return;
+      }
+
+      if (e.keyCode === WEBOS_KEYS.CHANNEL_UP || e.key === 'PageUp') {
+        e.preventDefault();
+        zapRelativeChannel(-1);
+        return;
+      }
+      if (e.keyCode === WEBOS_KEYS.CHANNEL_DOWN || e.key === 'PageDown') {
+        e.preventDefault();
+        zapRelativeChannel(1);
+        return;
+      }
+      if (e.keyCode === WEBOS_KEYS.PLAY || e.keyCode === WEBOS_KEYS.PAUSE || e.key === ' ') {
+        e.preventDefault();
+        setPaused((p) => !p);
+        if (viewMode === 'fullscreen') refreshOsdTimer();
+        return;
+      }
+
+      if (viewMode === 'fullscreen') {
+        if (isBackKey(e) || e.keyCode === WEBOS_KEYS.GUIDE) {
+          e.preventDefault();
+          setViewMode('epg_overlay');
+          return;
+        }
+        if (isUpKey(e)) { e.preventDefault(); zapRelativeChannel(-1); return; }
+        if (isDownKey(e)) { e.preventDefault(); zapRelativeChannel(1); return; }
+        if (e.keyCode === WEBOS_KEYS.INFO) {
+          e.preventDefault();
+          if (osdVisible) {
+            setOsdVisible(false);
+          } else {
+            setOsdActionIndex(0);
+            refreshOsdTimer();
+          }
+          return;
+        }
+        if (isLeftKey(e)) {
+          e.preventDefault();
+          if (!osdVisible) {
+            setViewMode('epg_overlay');
+            return;
+          }
+          setOsdActionIndex((i) => (i - 1 + 4) % 4);
+          refreshOsdTimer();
+          return;
+        }
+        if (isRightKey(e)) {
+          e.preventDefault();
+          if (!osdVisible) {
+            setOsdActionIndex(0);
+          } else {
+            setOsdActionIndex((i) => (i + 1) % 4);
+          }
+          refreshOsdTimer();
+          return;
+        }
+        if (isEnterKey(e)) {
+          e.preventDefault();
+          if (!osdVisible) {
+            setOsdActionIndex(0);
+            refreshOsdTimer();
+            return;
+          }
+          if (osdActionIndex === 0) setViewMode('epg_overlay');
+          else if (osdActionIndex === 1) {
+            setPaused((p) => !p);
+            refreshOsdTimer();
+          } else if (osdActionIndex === 2) {
+            setMuted((m) => !m);
+            refreshOsdTimer();
+          } else if (osdActionIndex === 3) {
+            if (playingChannel) toggleFavorite(playingChannel.id);
+            refreshOsdTimer();
+          }
+          return;
+        }
+        return;
+      }
+
+      // Modo GUIDE
+      if (e.keyCode === WEBOS_KEYS.MENU) {
+        e.preventDefault();
+        setFocusedColumn('toolbar');
+        return;
+      }
+      if (isBackKey(e) || (viewMode === 'epg_overlay' && e.keyCode === WEBOS_KEYS.GUIDE)) {
+        e.preventDefault();
+        if (viewMode === 'epg_overlay' && e.keyCode === WEBOS_KEYS.GUIDE) {
+          setViewMode('fullscreen');
+          return;
+        }
+        if (focusedColumn === 'epg') {
+          setFocusedColumn('channels');
+          setInspectedProgram(null);
+        } else if (focusedColumn === 'channels') {
+          setFocusedColumn('groups');
+        } else if (focusedColumn === 'toolbar') {
+          setFocusedColumn('groups');
+        } else if (viewMode === 'epg_overlay') {
+          setViewMode('fullscreen');
+        } else {
+          triggerPlatformBack();
+        }
+        return;
+      }
+      if (isLeftKey(e)) {
+        e.preventDefault();
+        if (focusedColumn === 'toolbar') {
+          setToolbarIndex((i) => Math.max(0, i - 1));
+        } else if (focusedColumn === 'groups') {
+          setFocusedColumn('toolbar');
+        } else if (focusedColumn === 'epg') {
+          if (focusedProgramIndex > 0 && selectedChannel) {
+            const nextIdx = focusedProgramIndex - 1;
+            const progs = getVisibleProgramsInWindow(epgMap, selectedChannel, nowMs);
+            setFocusedProgramIndex(nextIdx);
+            setInspectedProgram(progs[nextIdx] || null);
+          } else {
+            setFocusedColumn('channels');
+            setInspectedProgram(null);
+          }
+        } else if (focusedColumn === 'channels') {
+          setFocusedColumn('groups');
+        }
+        return;
+      }
+      if (isRightKey(e)) {
+        e.preventDefault();
+        if (focusedColumn === 'toolbar') {
+          if (toolbarIndex < 5) {
+            setToolbarIndex((i) => i + 1);
+          } else {
+            setFocusedColumn('channels');
+          }
+        } else if (focusedColumn === 'groups') {
+          setFocusedColumn('channels');
+        } else if (focusedColumn === 'channels') {
+          setFocusedColumn('epg');
+          if (selectedChannel) {
+            const progs = getVisibleProgramsInWindow(epgMap, selectedChannel, nowMs);
+            const liveIdx = progs.findIndex((p) => nowMs >= p.start && nowMs < p.end);
+            const initialIdx = liveIdx >= 0 ? liveIdx : 0;
+            setFocusedProgramIndex(initialIdx);
+            setInspectedProgram(progs[initialIdx] || null);
+          } else {
+            setFocusedProgramIndex(0);
+          }
+        } else if (focusedColumn === 'epg' && selectedChannel) {
+          const progs = getVisibleProgramsInWindow(epgMap, selectedChannel, nowMs);
+          const nextIdx = Math.min(Math.max(0, progs.length - 1), focusedProgramIndex + 1);
+          setFocusedProgramIndex(nextIdx);
+          setInspectedProgram(progs[nextIdx] || null);
+        }
+        return;
+      }
+      if (isUpKey(e)) {
+        e.preventDefault();
+        if (focusedColumn === 'toolbar') return;
+        if (focusedColumn === 'groups') {
+          const idx = groups.findIndex((g) => getGroupKey(g) === selectedGroup);
+          if (idx <= 0) {
+            setFocusedColumn('toolbar');
+          } else {
+            const nextIdx = idx - 1;
+            if (groups[nextIdx]) setSelectedGroup(getGroupKey(groups[nextIdx]));
+          }
+        } else if (filteredChannels.length) {
+          const idx = filteredChannels.findIndex((c) => c.id === selectedChannel?.id);
+          const nextIdx = Math.max(0, idx - 1);
+          const target = filteredChannels[nextIdx];
+          if (target) {
+            setSelectedChannelId(target.id);
+            setFocusedProgramIndex(0);
+            setInspectedProgram(null);
+          }
+        }
+        return;
+      }
+      if (isDownKey(e)) {
+        e.preventDefault();
+        if (focusedColumn === 'toolbar') {
+          setFocusedColumn('groups');
+          return;
+        }
+        if (focusedColumn === 'groups') {
+          const idx = groups.findIndex((g) => getGroupKey(g) === selectedGroup);
+          const nextIdx = Math.min(groups.length - 1, idx + 1);
+          if (groups[nextIdx]) setSelectedGroup(getGroupKey(groups[nextIdx]));
+        } else if (filteredChannels.length) {
+          const idx = filteredChannels.findIndex((c) => c.id === selectedChannel?.id);
+          const nextIdx = Math.min(filteredChannels.length - 1, idx + 1);
+          const target = filteredChannels[nextIdx];
+          if (target) {
+            setSelectedChannelId(target.id);
+            setFocusedProgramIndex(0);
+            setInspectedProgram(null);
+          }
+        }
+        return;
+      }
+      if (isEnterKey(e)) {
+        e.preventDefault();
+        if (focusedColumn === 'toolbar') {
+          if (toolbarIndex === 0) setAppMode('live');
+          else if (toolbarIndex === 1) {
+            setViewMode('guide');
+            setAppMode('movies');
+          } else if (toolbarIndex === 2) {
+            setViewMode('guide');
+            setAppMode('series');
+          }
+          else if (toolbarIndex === 3) setActiveModal('playlists');
+          else if (toolbarIndex === 4) setActiveModal('search');
+          else if (toolbarIndex === 5) setActiveModal('settings');
+        } else if (focusedColumn === 'groups') {
+          setFocusedColumn('channels');
+        } else if (selectedChannel) {
+          handleActivateChannel(selectedChannel);
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    activeModal,
+    activePlaylist,
+    appMode,
+    channels,
+    epgMap,
+    filteredChannels,
+    focusedColumn,
+    focusedProgramIndex,
+    groups,
+    handleActivateChannel,
+    loadSource,
+    loadVodData,
+    loadSeriesData,
+    numericEntry,
+    osdActionIndex,
+    osdVisible,
+    playingChannel,
+    refreshOsdTimer,
+    selectedChannel,
+    selectedGroup,
+    selectedSeries,
+    showToast,
+    stopVod,
+    toggleFavorite,
+    toolbarIndex,
+    tuneChannel,
+    viewMode,
+    vodPlayback,
+    zapRelativeChannel,
+  ]);
+
+  // ─── EPG / info ───────────────────────────────────────────────────────────
+  const infoChannel = viewMode === 'fullscreen' ? playingChannel : selectedChannel;
+  const infoPrograms = useMemo(
+    () => (infoChannel ? getProgramsForChannel(epgMap, infoChannel) : []),
+    [epgMap, infoChannel],
+  );
+  const { current: currentProg, next: nextProg, progressPct } = useMemo(
+    () => getCurrentAndNextProgram(infoPrograms, nowMs),
+    [infoPrograms, nowMs],
+  );
+
+  const displayedProg =
+    (viewMode === 'guide' || viewMode === 'epg_overlay') &&
+    focusedColumn === 'epg' &&
+    inspectedProgram
+      ? inspectedProgram
+      : currentProg;
+
+  const isVideoFullscreen = viewMode === 'fullscreen' || viewMode === 'epg_overlay';
+
+  const playerStyle: React.CSSProperties | undefined =
+    isVideoFullscreen
+      ? undefined
+      : previewRect
+      ? { top: previewRect.top, left: previewRect.left, width: previewRect.width, height: previewRect.height }
+      : { opacity: 0, pointerEvents: 'none' };
+
+  // ─── Toolbar: botões e índices ─────────────────────────────────────────────
+  const TOOLBAR_ITEMS = [
+    { id: 'live', icon: <Tv size={15} />, label: 'TV ao Vivo' },
+    { id: 'movies', icon: <Film size={15} />, label: 'Filmes' },
+    { id: 'series', icon: <Tv2 size={15} />, label: 'Séries' },
+    { id: 'playlists', icon: <ListVideo size={15} />, label: 'Listas' },
+    { id: 'search', icon: <Search size={15} />, label: 'Buscar' },
+    { id: 'settings', icon: <Settings size={15} />, label: null },
+  ] as const;
+
+  const handleToolbarClick = (idx: number) => {
+    setToolbarIndex(idx);
+    setFocusedColumn('toolbar');
+    const id = TOOLBAR_ITEMS[idx].id;
+    if (id === 'live') setAppMode('live');
+    else if (id === 'movies') {
+      setViewMode('guide');
+      setAppMode('movies');
+      if (activePlaylist) loadVodData(activePlaylist, vodCategoryId);
+    } else if (id === 'series') {
+      setViewMode('guide');
+      setAppMode('series');
+      if (activePlaylist) loadSeriesData(activePlaylist, seriesCategoryId);
+    } else if (id === 'playlists') setActiveModal('playlists');
+    else if (id === 'search') setActiveModal('search');
+    else if (id === 'settings') setActiveModal('settings');
+  };
+
+  // ─── RENDER ───────────────────────────────────────────────────────────────
+  return (
+    <div
+      className={`app-shell ${viewMode === 'fullscreen' ? 'is-fullscreen' : 'is-guide'}`}
+      onMouseMove={() => { if (viewMode === 'fullscreen') refreshOsdTimer(); }}
+    >
+      {/* Palco único de vídeo — live ou VOD */}
+      <div
+        className={`player-stage ${isVideoFullscreen ? 'mode-fullscreen' : 'mode-preview'}`}
+        style={
+          vodPlayback
+            ? undefined
+            : appMode !== 'live'
+            ? { opacity: 0, pointerEvents: 'none', width: 1, height: 1, top: -10, left: -10 }
+            : playerStyle
+        }
+        onClick={() => {
+          if (vodPlayback) return;
+          if (viewMode === 'guide' && playingChannel) {
+            setViewMode('fullscreen');
+            refreshOsdTimer();
+          }
+        }}
+      >
+        {vodPlayback ? (
+          <VodPlayerOverlay
+            playback={vodPlayback}
+            autoPlayNextEpisode={settings.autoPlayNextEpisode ?? true}
+            onSelectEpisodeIndex={handleSelectVodEpisodeIndex}
+            onSaveProgress={handleSaveVodProgress}
+            onClose={stopVod}
+          />
+        ) : (
+          <>
+            <VideoPlayer
+              channel={playingChannel}
+              preferNativeHlsOnWebOS={settings.preferNativeHlsOnWebOS}
+              muted={muted}
+              paused={paused}
+              onStreamMeta={setStreamMeta}
+            />
+            {viewMode === 'guide' && playingChannel && (
+              <div className="preview-hover-badge">
+                <Maximize2 size={14} />
+                <span>OK / Clique para Tela Cheia</span>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* ═══════════════════════════════════════════════════════════════════ */}
+      {/* INTERFACE GUIA TV (Normal ou Overlay Transparente sobre Tela Cheia) */}
+      {/* ═══════════════════════════════════════════════════════════════════ */}
+      {(viewMode === 'guide' || viewMode === 'epg_overlay') && (
+        <div
+          className={`guide-layout ${
+            viewMode === 'epg_overlay' ? 'is-epg-overlay' : ''
+          }`}
+          style={
+            viewMode === 'epg_overlay'
+              ? ({
+                  '--epg-overlay-alpha': (settings.epgOverlayOpacity ?? 65) / 100,
+                } as React.CSSProperties)
+              : undefined
+          }
+        >
+          {/* Coluna 1: Sidebar */}
+          <aside className={`groups-sidebar ${focusedColumn === 'groups' ? 'is-zone-active' : ''}`}>
+            <div className="brand-header">
+              <div className="brand-logo">
+                <Tv size={20} />
+                <span>PkPlayer</span>
+                <small>webOS</small>
+              </div>
+              <span className="clock-pill">
+                <Clock size={13} />
+                {formatClock(nowMs)}
+              </span>
+            </div>
+
+            {/* Toolbar: TV / Filmes / Séries / Listas / Buscar / Ajustes */}
+            <div className="sidebar-actions">
+              {TOOLBAR_ITEMS.map((item, idx) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`sidebar-tool-btn ${
+                    focusedColumn === 'toolbar' && toolbarIndex === idx ? 'has-focus' : ''
+                  } ${
+                    (item.id === 'live' && appMode === 'live') ||
+                    (item.id === 'movies' && appMode === 'movies') ||
+                    (item.id === 'series' && appMode === 'series')
+                      ? 'is-mode-active'
+                      : ''
+                  }`}
+                  onClick={() => handleToolbarClick(idx)}
+                  title={item.label ?? 'Ajustes'}
+                >
+                  {item.icon}
+                  {item.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="active-playlist-chip">
+              <span>{activePlaylist?.name}</span>
+              {loadingLiveGroup && <Loader2 size={13} className="spin-icon" />}
+            </div>
+
+            {/* Lista de grupos: TV ao Vivo, Filmes ou Séries */}
+            {appMode === 'live' && (
+              <div className="groups-scroll" ref={groupsScrollRef}>
+                {groups.map((grp) => {
+                  const key = getGroupKey(grp);
+                  const isSelected = selectedGroup === key;
+                  return (
+                    <button
+                      key={key}
+                      ref={isSelected ? selectedGroupRef : undefined}
+                      type="button"
+                      className={`group-item ${isSelected ? 'is-selected' : ''} ${
+                        isSelected && focusedColumn === 'groups' ? 'has-focus' : ''
+                      }`}
+                      onClick={() => {
+                        setSelectedGroup(key);
+                        setFocusedColumn('channels');
+                      }}
+                    >
+                      <span className="group-item-left">
+                        {grp.kind === 'favorites' && <Star size={14} />}
+                        {grp.kind === 'recent' && <History size={14} />}
+                        {grp.kind === 'all' && <FolderHeart size={14} />}
+                        <span className="group-name">{grp.name}</span>
+                      </span>
+                      <span className="group-count">{grp.count < 0 ? '•••' : grp.count}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {appMode === 'movies' && (
+              <div className="groups-scroll" ref={groupsScrollRef}>
+                {vodDisplayCategories.map((cat) => {
+                  const isSelected = vodCategoryId === cat.category_id;
+                  return (
+                    <button
+                      key={cat.category_id}
+                      ref={isSelected ? selectedGroupRef : undefined}
+                      type="button"
+                      className={`group-item ${isSelected ? 'is-selected' : ''} ${
+                        isSelected && focusedColumn === 'groups' ? 'has-focus' : ''
+                      }`}
+                      onClick={() => {
+                        setVodCategoryId(cat.category_id);
+                        setVodFocusedIdx(0);
+                        setFocusedColumn('channels');
+                        if (activePlaylist) loadVodData(activePlaylist, cat.category_id);
+                      }}
+                    >
+                      <span className="group-item-left">
+                        {cat.category_id === '__CONTINUE__' ? (
+                          <History size={14} />
+                        ) : cat.category_id === '__REWATCH__' ? (
+                          <FolderHeart size={14} />
+                        ) : (
+                          <Film size={14} />
+                        )}
+                        <span className="group-name">{cat.category_name}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {appMode === 'series' && (
+              <div className="groups-scroll" ref={groupsScrollRef}>
+                {seriesDisplayCategories.map((cat) => {
+                  const isSelected = seriesCategoryId === cat.category_id;
+                  return (
+                    <button
+                      key={cat.category_id}
+                      ref={isSelected ? selectedGroupRef : undefined}
+                      type="button"
+                      className={`group-item ${isSelected ? 'is-selected' : ''} ${
+                        isSelected && focusedColumn === 'groups' ? 'has-focus' : ''
+                      }`}
+                      onClick={() => {
+                        setSeriesCategoryId(cat.category_id);
+                        setSeriesFocusedIdx(0);
+                        setFocusedColumn('channels');
+                        if (activePlaylist) loadSeriesData(activePlaylist, cat.category_id);
+                      }}
+                    >
+                      <span className="group-item-left">
+                        {cat.category_id === '__CONTINUE__' ? (
+                          <History size={14} />
+                        ) : cat.category_id === '__REWATCH__' ? (
+                          <FolderHeart size={14} />
+                        ) : (
+                          <Tv2 size={14} />
+                        )}
+                        <span className="group-name">{cat.category_name}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </aside>
+
+          {/* Área direita: Live TV ou VOD */}
+          <main className="guide-main">
+            {/* ── LIVE TV ── */}
+            {appMode === 'live' && (
+              <>
+                <section className="guide-hero">
+                  <div className="hero-program-details">
+                    {infoChannel ? (
+                      <>
+                        <div className="hero-ch-header">
+                          <ChannelLogo name={infoChannel.name} logo={infoChannel.logo} size="md" />
+                          <div>
+                            <div className="hero-ch-title">
+                              <span className="hero-ch-num">{infoChannel.number}</span>
+                              <h1>{infoChannel.name}</h1>
+                              <span className="hero-group-badge">{infoChannel.group}</span>
+                            </div>
+                            <div className="hero-meta-row">
+                              {streamMeta && playingChannelId === infoChannel.id && (
+                                <span className="badge-meta">
+                                  {streamMeta.height >= 1080
+                                    ? '1080p FHD'
+                                    : streamMeta.height >= 720
+                                    ? '720p HD'
+                                    : `${streamMeta.width}x${streamMeta.height}`}{' '}
+                                  • {streamMeta.engine}
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                className="inline-icon-btn"
+                                onClick={() => setMuted((m) => !m)}
+                              >
+                                {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
+                                {muted ? 'Som desativado' : 'Som ativo'}
+                              </button>
+                              {selectedGroup === 'FAV' && favoriteChannelsOrdered.length > 0 && (
+                                <button
+                                  type="button"
+                                  className="inline-icon-btn"
+                                  onClick={() => setActiveModal('favorites')}
+                                >
+                                  <ArrowUpDown size={14} />
+                                  Reordenar Favoritos
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="hero-prog-block">
+                          <div className="hero-prog-title-row">
+                            <h2>{displayedProg?.title || 'Programação não informada'}</h2>
+                            {displayedProg && (
+                              <span className="hero-prog-time">
+                                {formatTimeRange(displayedProg.start, displayedProg.end)}
+                                {nowMs >= displayedProg.start && nowMs < displayedProg.end
+                                  ? ` • ${formatRemaining(displayedProg.end, nowMs)}`
+                                  : ''}
+                              </span>
+                            )}
+                          </div>
+                          {currentProg && displayedProg?.id === currentProg.id && (
+                            <div className="hero-progress-track">
+                              <div
+                                className="hero-progress-fill"
+                                style={{ width: `${progressPct}%` }}
+                              />
+                            </div>
+                          )}
+                          <p className="hero-prog-desc">
+                            {displayedProg?.description ||
+                              'Selecione um canal com OK para iniciar o preview ou clique novamente para abrir em tela cheia.'}
+                          </p>
+                          {nextProg && (
+                            <div className="hero-next-line">
+                              <strong>A seguir ({formatClock(nextProg.start)}):</strong>{' '}
+                              {nextProg.title}
+                            </div>
+                          )}
+                        </div>
+                      </>
+                    ) : (
+                      <div className="hero-empty">
+                        <h1>Nenhum canal selecionado</h1>
+                        <p>Adicione uma lista Xtream Codes ou M3U no botão Listas.</p>
+                      </div>
+                    )}
+                  </div>
+                  {viewMode === 'guide' && (
+                    <div className="preview-anchor" ref={previewAnchorRef} />
+                  )}
+                </section>
+
+                <section className="guide-epg-section">
+                  <EpgTimeline
+                    channels={filteredChannels}
+                    epgMap={epgMap}
+                    nowMs={nowMs}
+                    selectedChannelId={selectedChannel?.id ?? null}
+                    playingChannelId={playingChannelId}
+                    focusedColumn={focusedColumn}
+                    focusedProgramIndex={focusedProgramIndex}
+                    favoritesSet={favoritesSet}
+                    onSelectChannel={(ch) => {
+                      setSelectedChannelId(ch.id);
+                      setFocusedColumn('channels');
+                      setInspectedProgram(null);
+                      tuneChannel(ch, false);
+                    }}
+                    onActivateChannel={handleActivateChannel}
+                    onSelectProgram={(ch, idx, prog) => {
+                      setSelectedChannelId(ch.id);
+                      setFocusedColumn('epg');
+                      setFocusedProgramIndex(idx);
+                      setInspectedProgram(prog || null);
+                    }}
+                    onToggleFavorite={toggleFavorite}
+                  />
+                </section>
+              </>
+            )}
+
+            {/* ── FILMES (VOD) ── */}
+            {appMode === 'movies' && (
+              <div className="vod-container">
+                <VodBrowser
+                  mode="movies"
+                  items={displayedVodItems}
+                  loading={vodLoading}
+                  error={vodError}
+                  selectedCategoryId={vodCategoryId}
+                  onSelectItem={(item) => {
+                    const vod = item as VodStream;
+                    const url = buildVodStreamUrl(activePlaylist!, vod);
+                    const saved = vodHistory.find(
+                      (h) => h.key === `movie-${vod.stream_id}` && !h.completed,
+                    );
+                    playVod({
+                      url,
+                      title: vod.name,
+                      poster: vod.stream_icon,
+                      kind: 'movie',
+                      itemId: vod.stream_id,
+                      rating: vod.rating,
+                      year: vod.release_date || vod.year,
+                      containerExtension: vod.container_extension,
+                      initialTime: vodCategoryId === '__REWATCH__' ? 0 : saved?.currentTime,
+                    });
+                  }}
+                  isGridFocused={
+                    focusedColumn === 'channels' &&
+                    !selectedSeries &&
+                    !vodPlayback &&
+                    activeModal === 'none'
+                  }
+                  onExitToCategories={() => setFocusedColumn('groups')}
+                  focusedIndex={vodFocusedIdx}
+                  onFocusedIndexChange={setVodFocusedIdx}
+                />
+              </div>
+            )}
+
+            {/* ── SÉRIES ── */}
+            {appMode === 'series' && (
+              <div className="vod-container">
+                <VodBrowser
+                  mode="series"
+                  items={displayedSeriesItems}
+                  loading={seriesLoading}
+                  error={seriesError}
+                  selectedCategoryId={seriesCategoryId}
+                  onSelectItem={(item) => {
+                    setSelectedSeries(item as Series);
+                  }}
+                  isGridFocused={
+                    focusedColumn === 'channels' &&
+                    !selectedSeries &&
+                    !vodPlayback &&
+                    activeModal === 'none'
+                  }
+                  onExitToCategories={() => setFocusedColumn('groups')}
+                  focusedIndex={seriesFocusedIdx}
+                  onFocusedIndexChange={setSeriesFocusedIdx}
+                />
+              </div>
+            )}
+
+            {/* Footer */}
+            <footer className="guide-footer-bar">
+              {appMode === 'live' && (
+                <>
+                  <span className="footer-hint">
+                    <i className="color-dot dot-yellow" />
+                    <b>Amarelo</b>: Favoritos
+                  </span>
+                  <span className="footer-hint">
+                    <i className="color-dot dot-green" />
+                    <b>Verde</b>: Buscar
+                  </span>
+                </>
+              )}
+              <span className="footer-hint">
+                <i className="color-dot dot-red" />
+                <b>Vermelho</b>: Atualizar
+              </span>
+              <span className="footer-hint">
+                <i className="color-dot dot-blue" />
+                <b>Azul</b>: Listas
+              </span>
+              {(appMode === 'movies' || appMode === 'series') && (
+                <span className="footer-hint">
+                  <b>◀ Voltar</b>: TV ao Vivo
+                </span>
+              )}
+              {appMode === 'live' && (
+                <span className="footer-hint"><b>OK</b>: Assistir / Tela Cheia</span>
+              )}
+            </footer>
+          </main>
+        </div>
+      )}
+
+      {/* OSD tela cheia LIVE */}
+      {viewMode === 'fullscreen' && !vodPlayback && (
+        <FullscreenOsd
+          visible={osdVisible || Boolean(numericEntry)}
+          channel={playingChannel}
+          currentProgram={currentProg}
+          nextProgram={nextProg}
+          progressPct={progressPct}
+          nowMs={nowMs}
+          streamMeta={streamMeta}
+          isFavorite={playingChannel ? favoritesSet.has(playingChannel.id) : false}
+          muted={muted}
+          paused={paused}
+          numericEntry={numericEntry}
+          focusedActionIndex={osdActionIndex}
+          onOpenGuide={() => setViewMode('epg_overlay')}
+          onToggleFavorite={() => playingChannel && toggleFavorite(playingChannel.id)}
+          onToggleMute={() => setMuted((m) => !m)}
+          onTogglePause={() => setPaused((p) => !p)}
+        />
+      )}
+
+      {/* Modal de detalhe de série */}
+      {selectedSeries && activePlaylist && (
+        <SeriesDetailModal
+          series={selectedSeries}
+          source={activePlaylist}
+          corsProxy={settings.corsProxy}
+          watchedEpisodes={watchedEpisodes}
+          onClose={() => setSelectedSeries(null)}
+          onPlay={playVod}
+        />
+      )}
+
+      {/* Modais */}
+      {activeModal === 'playlists' && (
+        <PlaylistModal
+          playlists={playlists}
+          activePlaylistId={activePlaylistId}
+          loading={loadingPlaylist}
+          error={playlistError}
+          onClose={() => setActiveModal('none')}
+          onSelectPlaylist={(pl) => {
+            setActivePlaylistId(pl.id);
+            saveActivePlaylistId(pl.id);
+            setActiveModal('none');
+          }}
+          onAddPlaylist={(pl) => {
+            setPlaylists((prev) => {
+              const withoutDemo = prev.filter((p) => p.type !== 'demo');
+              const next = [pl, ...withoutDemo];
+              savePlaylists(next);
+              return next;
+            });
+            setActivePlaylistId(pl.id);
+            saveActivePlaylistId(pl.id);
+            setActiveModal('none');
+          }}
+          onDeletePlaylist={(id) => {
+            setPlaylists((prev) => {
+              const next = prev.filter((p) => p.id !== id);
+              savePlaylists(next);
+              if (activePlaylistId === id && next[0]) {
+                setActivePlaylistId(next[0].id);
+                saveActivePlaylistId(next[0].id);
+              }
+              return next;
+            });
+          }}
+          onRefreshActive={() => activePlaylist && loadSource(activePlaylist)}
+          onImportLocalM3U={handleImportLocalM3U}
+        />
+      )}
+      {activeModal === 'search' && (
+        <SearchModal
+          channels={channels}
+          epgMap={epgMap}
+          nowMs={nowMs}
+          onClose={() => setActiveModal('none')}
+          onSelectChannel={(ch) => tuneChannel(ch, viewMode === 'fullscreen')}
+        />
+      )}
+      {activeModal === 'settings' && (
+        <SettingsModal
+          settings={settings}
+          onChange={(next) => { setSettings(next); saveSettings(next); }}
+          onClose={() => setActiveModal('none')}
+          onFactoryReset={handleFactoryReset}
+          onOpenFavoritesOrder={() => setActiveModal('favorites')}
+        />
+      )}
+      {activeModal === 'favorites' && (
+        <FavoritesOrderModal
+          favoriteChannels={favoriteChannelsOrdered}
+          onReorder={(nextIds) => {
+            setFavorites(nextIds);
+            saveFavorites(nextIds);
+            const map = new Map(favoriteChannelsOrdered.map((c) => [c.id, c]));
+            const nextObjs = nextIds
+              .map((id) => map.get(id))
+              .filter((c): c is Channel => Boolean(c));
+            setFavoriteChannels(nextObjs);
+            saveFavoriteChannels(nextObjs);
+          }}
+          onRemove={(id) => toggleFavorite(id)}
+          onClose={() => setActiveModal('none')}
+        />
+      )}
+      {activeModal === 'setup' && (
+        <SetupWizardModal
+          settings={settings}
+          onUpdateSettings={(next) => { setSettings(next); saveSettings(next); }}
+          onCompleteWithPlaylist={handleCompleteSetup}
+        />
+      )}
+
+      {/* Overlay de carregamento */}
+      {loadingPlaylist && (
+        <div className="loading-overlay" role="status" aria-live="polite">
+          <div className="loading-card">
+            <div className="loading-brand">
+              <Tv size={26} />
+              <span>WebOS-PkPlayer</span>
+            </div>
+            <Loader2 size={44} className="spin-icon loading-spinner" />
+            <h3>{loadingSourceName || 'Carregando lista IPTV...'}</h3>
+            <p className="loading-stage">{loadingStage}</p>
+            <span className="loading-subhint">Aguarde — listas grandes podem levar alguns segundos.</span>
+          </div>
+        </div>
+      )}
+
+      {toastMsg && <div className="toast-banner">{toastMsg}</div>}
+    </div>
+  );
+};
+
+export default App;

@@ -1,0 +1,27 @@
+{
+  "name": "webos-pkplayer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "IPTV e VOD Player para LG webOS (WebOS-PkPlayer)",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "package:ipk": "npm run build && node scripts/prepare-ipk.mjs && npx @webos-tools/cli ares-package dist -o release",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "hls.js": "^1.5.18",
+    "lucide-react": "^0.468.0",
+    "mpegts.js": "^1.7.3",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.11"
+  }
+}

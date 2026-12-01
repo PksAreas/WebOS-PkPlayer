@@ -1,0 +1,17 @@
+# Pacotes webOS gerados
+release/
+*.ipk
+
+# Dependências e build
+node_modules/
+dist/
+
+# Logs e sistema
+*.log
+.DS_Store
+Thumbs.db
+
+# Ambiente local
+.env
+.env.local
+.env.*.local
