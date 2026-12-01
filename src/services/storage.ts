@@ -6,6 +6,7 @@ const KEYS = {
   FAVORITES: 'pkplayer_webos_favorites_v1',
   FAVORITE_CHANNELS: 'pkplayer_webos_favorite_channels_v1',
   RECENTS: 'pkplayer_webos_recents_v1',
+  RECENT_CHANNELS: 'pkplayer_webos_recent_channels_v1',
   LAST_CHANNEL: 'pkplayer_webos_last_channel_v1',
   LAST_CHANNEL_OBJ: 'pkplayer_webos_last_channel_obj_v1',
   SETTINGS: 'pkplayer_webos_settings_v1',
@@ -105,6 +106,14 @@ export function loadRecents(): string[] {
 
 export function saveRecents(ids: string[]): void {
   safeWriteJson(KEYS.RECENTS, ids);
+}
+
+export function loadRecentChannels(): Channel[] {
+  return safeReadJson<Channel[]>(KEYS.RECENT_CHANNELS, []);
+}
+
+export function saveRecentChannels(channels: Channel[]): void {
+  safeWriteJson(KEYS.RECENT_CHANNELS, channels.slice(0, 25));
 }
 
 export function loadLastChannelId(): string | null {

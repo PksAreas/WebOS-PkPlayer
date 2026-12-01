@@ -43,6 +43,7 @@ import {
   loadLastChannel,
   loadLastChannelId,
   loadPlaylists,
+  loadRecentChannels,
   loadRecents,
   loadSettings,
   loadVodHistory,
@@ -53,6 +54,7 @@ import {
   saveFavorites,
   saveLastChannel,
   savePlaylists,
+  saveRecentChannels,
   saveRecents,
   saveSettings,
   saveVodHistory,
@@ -117,6 +119,9 @@ export const App: React.FC = () => {
     loadLastChannel(),
   );
   const [recents, setRecents] = useState<string[]>(() => loadRecents());
+  const [recentChannels, setRecentChannels] = useState<Channel[]>(() =>
+    loadRecentChannels(),
+  );
 
   // ─── IPTV Live ─────────────────────────────────────────────────────────────
   const [channels, setChannels] = useState<Channel[]>([]);
@@ -172,6 +177,8 @@ export const App: React.FC = () => {
   const [viewMode, setViewMode] = useState<'guide' | 'fullscreen' | 'epg_overlay'>('guide');
   const [osdVisible, setOsdVisible] = useState(true);
   const [osdActionIndex, setOsdActionIndex] = useState(0);
+  const [osdFocusZone, setOsdFocusZone] = useState<'actions' | 'recents'>('actions');
+  const [osdRecentIndex, setOsdRecentIndex] = useState(0);
   const [activeModal, setActiveModal] = useState<ActiveModal>(() =>
     isSetupCompleted() ? 'none' : 'setup',
   );
@@ -592,6 +599,16 @@ export const App: React.FC = () => {
     return channels.filter((c) => c.group === selectedGroup);
   }, [channels, selectedGroup, favoriteChannelsOrdered, recents]);
 
+  const recentChannelsTop6 = useMemo(() => {
+    const byId = new Map<string, Channel>();
+    for (const ch of recentChannels) byId.set(ch.id, ch);
+    for (const ch of channels) byId.set(ch.id, ch);
+    return recents
+      .map((id) => byId.get(id))
+      .filter((ch): ch is Channel => Boolean(ch))
+      .slice(0, 6);
+  }, [channels, recentChannels, recents]);
+
   const selectedChannel = useMemo(
     () =>
       channels.find((c) => c.id === selectedChannelId) ||
@@ -621,6 +638,11 @@ export const App: React.FC = () => {
       setRecents((prev) => {
         const next = [channel.id, ...prev.filter((id) => id !== channel.id)].slice(0, 25);
         saveRecents(next);
+        return next;
+      });
+      setRecentChannels((prev) => {
+        const next = [channel, ...prev.filter((c) => c.id !== channel.id)].slice(0, 25);
+        saveRecentChannels(next);
         return next;
       });
       if (openFullscreen) {
@@ -903,6 +925,7 @@ export const App: React.FC = () => {
     setFavoriteChannels([]);
     setRestoredLastChannel(null);
     setRecents([]);
+    setRecentChannels([]);
     setVodHistory([]);
     setWatchedEpisodes({});
     setSelectedGroup('ALL');
@@ -1158,32 +1181,73 @@ export const App: React.FC = () => {
           setViewMode('epg_overlay');
           return;
         }
-        if (isUpKey(e)) { e.preventDefault(); zapRelativeChannel(-1); return; }
-        if (isDownKey(e)) { e.preventDefault(); zapRelativeChannel(1); return; }
         if (e.keyCode === WEBOS_KEYS.INFO) {
           e.preventDefault();
           if (osdVisible) {
             setOsdVisible(false);
           } else {
+            setOsdFocusZone('actions');
             setOsdActionIndex(0);
             refreshOsdTimer();
           }
           return;
         }
-        if (isLeftKey(e)) {
-          e.preventDefault();
-          if (!osdVisible) {
+        if (!osdVisible) {
+          if (isUpKey(e)) { e.preventDefault(); zapRelativeChannel(-1); return; }
+          if (isDownKey(e)) { e.preventDefault(); zapRelativeChannel(1); return; }
+          if (isLeftKey(e)) {
+            e.preventDefault();
             setViewMode('epg_overlay');
             return;
           }
-          setOsdActionIndex((i) => (i - 1 + 4) % 4);
+          if (isRightKey(e) || isEnterKey(e)) {
+            e.preventDefault();
+            setOsdFocusZone('actions');
+            setOsdActionIndex(0);
+            refreshOsdTimer();
+            return;
+          }
+          return;
+        }
+
+        // OSD Visível: alternar entre botões de ação e barra de últimos canais
+        if (isUpKey(e)) {
+          e.preventDefault();
+          if (osdFocusZone === 'recents') {
+            setOsdFocusZone('actions');
+            refreshOsdTimer();
+          } else {
+            zapRelativeChannel(-1);
+          }
+          return;
+        }
+        if (isDownKey(e)) {
+          e.preventDefault();
+          if (osdFocusZone === 'actions' && recentChannelsTop6.length > 0) {
+            setOsdFocusZone('recents');
+            setOsdRecentIndex(0);
+            refreshOsdTimer();
+          } else {
+            zapRelativeChannel(1);
+          }
+          return;
+        }
+        if (isLeftKey(e)) {
+          e.preventDefault();
+          if (osdFocusZone === 'recents' && recentChannelsTop6.length > 0) {
+            setOsdRecentIndex(
+              (i) => (i - 1 + recentChannelsTop6.length) % recentChannelsTop6.length,
+            );
+          } else {
+            setOsdActionIndex((i) => (i - 1 + 4) % 4);
+          }
           refreshOsdTimer();
           return;
         }
         if (isRightKey(e)) {
           e.preventDefault();
-          if (!osdVisible) {
-            setOsdActionIndex(0);
+          if (osdFocusZone === 'recents' && recentChannelsTop6.length > 0) {
+            setOsdRecentIndex((i) => (i + 1) % recentChannelsTop6.length);
           } else {
             setOsdActionIndex((i) => (i + 1) % 4);
           }
@@ -1192,9 +1256,9 @@ export const App: React.FC = () => {
         }
         if (isEnterKey(e)) {
           e.preventDefault();
-          if (!osdVisible) {
-            setOsdActionIndex(0);
-            refreshOsdTimer();
+          if (osdFocusZone === 'recents') {
+            const target = recentChannelsTop6[osdRecentIndex];
+            if (target) tuneChannel(target, true);
             return;
           }
           if (osdActionIndex === 0) setViewMode('epg_overlay');
@@ -1374,8 +1438,11 @@ export const App: React.FC = () => {
     loadSeriesData,
     numericEntry,
     osdActionIndex,
+    osdFocusZone,
+    osdRecentIndex,
     osdVisible,
     playingChannel,
+    recentChannelsTop6,
     refreshOsdTimer,
     selectedChannel,
     selectedGroup,
@@ -1895,6 +1962,10 @@ export const App: React.FC = () => {
           paused={paused}
           numericEntry={numericEntry}
           focusedActionIndex={osdActionIndex}
+          osdFocusZone={osdFocusZone}
+          recentChannels={recentChannelsTop6}
+          focusedRecentIndex={osdRecentIndex}
+          onSelectRecentChannel={(ch) => tuneChannel(ch, true)}
           onOpenGuide={() => setViewMode('epg_overlay')}
           onToggleFavorite={() => playingChannel && toggleFavorite(playingChannel.id)}
           onToggleMute={() => setMuted((m) => !m)}

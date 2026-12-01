@@ -25,6 +25,10 @@ interface FullscreenOsdProps {
   paused: boolean;
   numericEntry: string;
   focusedActionIndex: number;
+  osdFocusZone: 'actions' | 'recents';
+  recentChannels: Channel[];
+  focusedRecentIndex: number;
+  onSelectRecentChannel: (channel: Channel) => void;
   onOpenGuide: () => void;
   onToggleFavorite: () => void;
   onToggleMute: () => void;
@@ -44,6 +48,10 @@ export const FullscreenOsd: React.FC<FullscreenOsdProps> = ({
   paused,
   numericEntry,
   focusedActionIndex,
+  osdFocusZone,
+  recentChannels,
+  focusedRecentIndex,
+  onSelectRecentChannel,
   onOpenGuide,
   onToggleFavorite,
   onToggleMute,
@@ -115,7 +123,7 @@ export const FullscreenOsd: React.FC<FullscreenOsdProps> = ({
             <button
               type="button"
               className={`osd-btn is-primary ${
-                visible && focusedActionIndex === 0 ? 'has-focus' : ''
+                visible && osdFocusZone === 'actions' && focusedActionIndex === 0 ? 'has-focus' : ''
               }`}
               onClick={onOpenGuide}
             >
@@ -124,7 +132,9 @@ export const FullscreenOsd: React.FC<FullscreenOsdProps> = ({
             </button>
             <button
               type="button"
-              className={`osd-btn ${visible && focusedActionIndex === 1 ? 'has-focus' : ''}`}
+              className={`osd-btn ${
+                visible && osdFocusZone === 'actions' && focusedActionIndex === 1 ? 'has-focus' : ''
+              }`}
               onClick={onTogglePause}
             >
               {paused ? <Play size={17} /> : <Pause size={17} />}
@@ -132,7 +142,9 @@ export const FullscreenOsd: React.FC<FullscreenOsdProps> = ({
             </button>
             <button
               type="button"
-              className={`osd-btn ${visible && focusedActionIndex === 2 ? 'has-focus' : ''}`}
+              className={`osd-btn ${
+                visible && osdFocusZone === 'actions' && focusedActionIndex === 2 ? 'has-focus' : ''
+              }`}
               onClick={onToggleMute}
             >
               {muted ? <VolumeX size={17} /> : <Volume2 size={17} />}
@@ -141,7 +153,7 @@ export const FullscreenOsd: React.FC<FullscreenOsdProps> = ({
             <button
               type="button"
               className={`osd-btn ${isFavorite ? 'is-fav' : ''} ${
-                visible && focusedActionIndex === 3 ? 'has-focus' : ''
+                visible && osdFocusZone === 'actions' && focusedActionIndex === 3 ? 'has-focus' : ''
               }`}
               onClick={onToggleFavorite}
             >
@@ -150,10 +162,39 @@ export const FullscreenOsd: React.FC<FullscreenOsdProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Últimos canais assistidos (até 6) */}
+        {recentChannels.length > 0 && (
+          <div className="fs-recents-section">
+            <span className="fs-recents-label">Últimos canais assistidos</span>
+            <div className="fs-recents-row">
+              {recentChannels.slice(0, 6).map((ch, idx) => {
+                const isCurrent = ch.id === channel.id;
+                const isFocused =
+                  visible && osdFocusZone === 'recents' && focusedRecentIndex === idx;
+                return (
+                  <button
+                    key={ch.id}
+                    type="button"
+                    className={`fs-recent-card ${isCurrent ? 'is-current' : ''} ${
+                      isFocused ? 'has-focus' : ''
+                    }`}
+                    onClick={() => onSelectRecentChannel(ch)}
+                    title={ch.name}
+                  >
+                    <ChannelLogo name={ch.name} logo={ch.logo} size="md" />
+                    <span className="fs-recent-name">{ch.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         <div className="fs-hint-strip">
-          <span>▲▼ Trocar Canal</span>
-          <span>◀▶ Selecionar Botão</span>
-          <span>OK Executar / Mostrar Barra</span>
+          <span>{recentChannels.length > 0 ? '▲▼ Botões / Recentes' : '▲▼ Trocar Canal'}</span>
+          <span>◀▶ Selecionar</span>
+          <span>OK Executar / Trocar</span>
           <span>Voltar Abrir Guia EPG</span>
           <span className="footer-hint">
             <i className="color-dot dot-yellow" />
