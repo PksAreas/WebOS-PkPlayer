@@ -36,6 +36,18 @@ O arquivo `.ipk` será gerado na pasta `release/`.
 ```bash
 npx @webos-tools/cli ares-setup-device
 npx @webos-tools/cli ares-novacom --device <NOME_DA_TV> --getkey
-npx @webos-tools/cli ares-install --device <NOME_DA_TV> release/com.pkplayer.webos_1.0.0_all.ipk
+npx @webos-tools/cli ares-install --device <NOME_DA_TV> release/com.pkplayer.webos_1.0.1_all.ipk
 npx @webos-tools/cli ares-launch --device <NOME_DA_TV> com.pkplayer.webos
 ```
+
+## Como instalar pelo LG Homebrew Channel (Repositório Customizado)
+
+Se você já possui o **Homebrew Channel** instalado na sua TV LG webOS, pode adicionar este repositório diretamente pelo aplicativo na TV:
+
+1. Abra o **Homebrew Channel** na sua TV LG.
+2. Acesse **Settings** (ícone de engrenagem no canto superior) → **Repositories** → **Add Repository**.
+3. Informe a seguinte URL do repositório:
+   ```text
+   https://raw.githubusercontent.com/PksAreas/WebOS-PkPlayer/main/repo.json
+   ```
+4. Salve e volte para a lista de aplicativos — o **PkPlayer** aparecerá na categoria **Media** pronto para instalar e atualizar.
