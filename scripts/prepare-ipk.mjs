@@ -95,6 +95,9 @@ for (const dir of [publicDir, distDir]) {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'icon.png'), createTvIconPng(80));
   fs.writeFileSync(path.join(dir, 'largeIcon.png'), createTvIconPng(130));
+  if (dir === publicDir) {
+    fs.writeFileSync(path.join(dir, 'icon160.png'), createTvIconPng(160));
+  }
 }
 
-console.log('Generated webOS icon.png (80x80) and largeIcon.png (130x130)');
+console.log('Generated webOS icon.png (80x80), largeIcon.png (130x130) and public/icon160.png (160x160)');
