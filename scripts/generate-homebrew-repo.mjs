@@ -29,15 +29,16 @@ const rawBase = 'https://raw.githubusercontent.com/PksAreas/WebOS-PkPlayer/main'
 const iconUri = `${rawBase}/public/icon160.png`;
 const shortDescription = 'Player IPTV e VOD para LG webOS Smart TVs.';
 const fullDescription = [
-  'Player IPTV e VOD desenvolvido para LG webOS Smart TVs com navegação completa pelo controle remoto.',
-  '',
-  'Recursos principais:',
-  '- TV ao Vivo com Guia EPG horizontal e EPG transparente sobreposto em tela cheia',
-  '- Suporte a Xtream Codes API, playlists M3U/M3U8 e EPG XMLTV',
-  '- Catálogo de Filmes (VOD) e Séries com carregamento sob demanda',
-  '- Player VOD com barra de progresso interativa, episódios e Autoplay',
-  '- Favoritos reordenáveis, últimos canais assistidos no OSD e Setup Wizard inicial',
-].join('\n');
+  '<p>Player IPTV e VOD desenvolvido para LG webOS Smart TVs com navegação completa pelo controle remoto.</p>',
+  '<p><strong>Recursos principais:</strong></p>',
+  '<ul>',
+  '<li>TV ao Vivo com Guia EPG horizontal e EPG transparente sobreposto em tela cheia</li>',
+  '<li>Suporte a Xtream Codes API, playlists M3U/M3U8 e EPG XMLTV</li>',
+  '<li>Catálogo de Filmes (VOD) e Séries com carregamento sob demanda</li>',
+  '<li>Player VOD com barra de progresso interativa, episódios e Autoplay</li>',
+  '<li>Favoritos reordenáveis, últimos canais assistidos no OSD e Setup Wizard inicial</li>',
+  '</ul>',
+].join('');
 
 // Lê automaticamente imagens da pasta screenshots/ se existir
 const screenshotsDir = path.join(rootDir, 'screenshots');
