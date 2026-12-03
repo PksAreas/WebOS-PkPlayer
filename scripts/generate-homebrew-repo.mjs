@@ -32,6 +32,27 @@ const shortDescription =
 const fullDescription =
   'Player IPTV e VOD para LG webOS Smart TVs com suporte a Xtream Codes API, playlists M3U/M3U8, guia EPG XMLTV (incluindo modo transparente sobre tela cheia), catálogo de Filmes e Séries com carregamento sob demanda, barra de busca no player VOD, Autoplay, favoritos reordenáveis e últimos canais assistidos no OSD.';
 
+// Lê automaticamente imagens da pasta screenshots/ se existir
+const screenshotsDir = path.join(rootDir, 'screenshots');
+const screenshots = fs.existsSync(screenshotsDir)
+  ? fs
+      .readdirSync(screenshotsDir)
+      .filter((f) => /\.(png|jpe?g|webp)$/i.test(f))
+      .sort()
+      .map((f) => `${rawBase}/screenshots/${encodeURIComponent(f)}`)
+  : [];
+
+const screenshotsHtml =
+  screenshots.length > 0
+    ? [
+        '<p><b>Capturas de tela:</b></p>',
+        ...screenshots.map(
+          (url) =>
+            `<p><img src="${url}" alt="PkPlayer Screenshot" style="max-width:100%;height:auto;border-radius:8px;margin-bottom:10px;" /></p>`,
+        ),
+      ]
+    : [];
+
 const fullDescriptionHtml = [
   '<p>Player IPTV e VOD desenvolvido para LG webOS Smart TVs com navegação completa pelo controle remoto.</p>',
   '<p><b>Recursos principais:</b></p>',
@@ -42,19 +63,10 @@ const fullDescriptionHtml = [
   '<li>Player VOD com barra de progresso interativa, lista de episódios e Autoplay</li>',
   '<li>Favoritos reordenáveis, últimos canais assistidos no OSD e Setup Wizard inicial</li>',
   '</ul>',
+  ...screenshotsHtml,
 ].join('\n');
 
 fs.writeFileSync(path.join(rootDir, 'full_description.html'), fullDescriptionHtml + '\n', 'utf8');
-
-// Lê automaticamente imagens da pasta screenshots/ se existir
-const screenshotsDir = path.join(rootDir, 'screenshots');
-const screenshots = fs.existsSync(screenshotsDir)
-  ? fs
-      .readdirSync(screenshotsDir)
-      .filter((f) => /\.(png|jpe?g|webp)$/i.test(f))
-      .sort()
-      .map((f) => `${rawBase}/screenshots/${encodeURIComponent(f)}`)
-  : [];
 
 const releaseManifest = {
   id,
