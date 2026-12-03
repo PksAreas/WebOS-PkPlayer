@@ -25,18 +25,39 @@ const sha256 = crypto.createHash('sha256').update(ipkBuffer).digest('hex');
 const ipkSize = ipkBuffer.length;
 
 const repoBase = 'https://github.com/PksAreas/WebOS-PkPlayer';
-const iconUri = 'https://raw.githubusercontent.com/PksAreas/WebOS-PkPlayer/main/public/icon160.png';
-const appDescription =
-  'Player IPTV e VOD para LG webOS Smart TVs com suporte a Xtream Codes, M3U/M3U8, EPG XMLTV, Filmes, Séries e Favoritos.';
+const rawBase = 'https://raw.githubusercontent.com/PksAreas/WebOS-PkPlayer/main';
+const iconUri = `${rawBase}/public/icon160.png`;
+const shortDescription = 'Player IPTV e VOD para LG webOS Smart TVs.';
+const fullDescription = [
+  'Player IPTV e VOD desenvolvido para LG webOS Smart TVs com navegação completa pelo controle remoto.',
+  '',
+  'Recursos principais:',
+  '- TV ao Vivo com Guia EPG horizontal e EPG transparente sobreposto em tela cheia',
+  '- Suporte a Xtream Codes API, playlists M3U/M3U8 e EPG XMLTV',
+  '- Catálogo de Filmes (VOD) e Séries com carregamento sob demanda',
+  '- Player VOD com barra de progresso interativa, episódios e Autoplay',
+  '- Favoritos reordenáveis, últimos canais assistidos no OSD e Setup Wizard inicial',
+].join('\n');
+
+// Lê automaticamente imagens da pasta screenshots/ se existir
+const screenshotsDir = path.join(rootDir, 'screenshots');
+const screenshots = fs.existsSync(screenshotsDir)
+  ? fs
+      .readdirSync(screenshotsDir)
+      .filter((f) => /\.(png|jpe?g|webp)$/i.test(f))
+      .sort()
+      .map((f) => `${rawBase}/screenshots/${encodeURIComponent(f)}`)
+  : [];
 
 const releaseManifest = {
   id,
   version,
   type,
   title,
-  appDescription,
+  appDescription: shortDescription,
   iconUri,
   sourceUrl: repoBase,
+  rootRequired: false,
   ipkUrl: ipkFilename,
   ipkHash: { sha256 },
   ipkSize,
@@ -53,6 +74,10 @@ const repoJson = {
       title,
       category: 'media',
       iconUri,
+      shortDescription,
+      fullDescription,
+      rootRequired: false,
+      ...(screenshots.length > 0 ? { screenshots } : {}),
       manifestUrl: `${repoBase}/releases/latest/download/${manifestFilename}`,
       manifest: {
         ...releaseManifest,
