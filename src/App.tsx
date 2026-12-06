@@ -69,10 +69,12 @@ import {
   loadSeries,
   loadVodCategories,
   loadVodStreams,
+  loadXtreamChannels,
   loadXtreamChannelsByCategory,
   XtreamLiveCategory,
 } from './services/xtreamClient';
 import {
+  getInitialWebOSLaunchParams,
   isBackKey,
   isDownKey,
   isEnterKey,
@@ -80,8 +82,10 @@ import {
   isRightKey,
   isUpKey,
   notifyWebOSReady,
+  subscribeWebOSDeepLink,
   triggerPlatformBack,
   WEBOS_KEYS,
+  WebOSDeepLinkParams,
 } from './utils/webos';
 import { formatClock, formatRemaining, formatTimeRange } from './utils/time';
 import { VideoPlayer, StreamMeta } from './components/VideoPlayer';
@@ -130,6 +134,10 @@ export const App: React.FC = () => {
   const [loadingLiveGroup, setLoadingLiveGroup] = useState(false);
   const [epgMap, setEpgMap] = useState<EpgMap>({});
   const [loadingPlaylist, setLoadingPlaylist] = useState(false);
+  const [hasLoadedInitialPlaylist, setHasLoadedInitialPlaylist] = useState(false);
+  const [pendingDeepLink, setPendingDeepLink] = useState<WebOSDeepLinkParams | null>(() =>
+    getInitialWebOSLaunchParams(),
+  );
   const [loadingStage, setLoadingStage] = useState('Conectando à lista...');
   const [loadingSourceName, setLoadingSourceName] = useState('');
   const [playlistError, setPlaylistError] = useState<string | null>(null);
@@ -348,6 +356,7 @@ export const App: React.FC = () => {
         showToast(message);
       } finally {
         setLoadingPlaylist(false);
+        setHasLoadedInitialPlaylist(true);
       }
     },
     [settings, showToast],
@@ -364,7 +373,12 @@ export const App: React.FC = () => {
     setSeriesCategoryId('');
     setSeriesError(null);
     seriesCacheRef.current = {};
-    if (activePlaylist) loadSource(activePlaylist);
+    if (activePlaylist) {
+      setHasLoadedInitialPlaylist(false);
+      loadSource(activePlaylist);
+    } else {
+      setHasLoadedInitialPlaylist(true);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activePlaylistId]);
 
@@ -936,6 +950,289 @@ export const App: React.FC = () => {
     showToast('App restaurado para o padrão de fábrica.');
   }, [showToast]);
 
+  // ─── Deep-link webOS (webOSLaunch / webOSRelaunch / launchParams) ────────
+  useEffect(() => {
+    return subscribeWebOSDeepLink((params) => {
+      setPendingDeepLink(params);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!pendingDeepLink) return;
+    if (activeModal === 'setup') return;
+
+    // Se o deep-link pedir uma playlist específica diferente da ativa, troca primeiro
+    if (pendingDeepLink.playlistId && pendingDeepLink.playlistId !== activePlaylistId) {
+      const targetPl = playlists.find((p) => p.id === pendingDeepLink.playlistId);
+      if (targetPl) {
+        setPendingDeepLink((prev) => {
+          if (!prev) return null;
+          const { playlistId: _ignored, ...rest } = prev;
+          return rest;
+        });
+        setActivePlaylistId(targetPl.id);
+        saveActivePlaylistId(targetPl.id);
+        return;
+      }
+    }
+
+    if (loadingPlaylist || !hasLoadedInitialPlaylist) return;
+
+    const params = pendingDeepLink;
+    setPendingDeepLink(null);
+
+    let cancelled = false;
+
+    const findChannelInPool = (pool: Channel[]): Channel | null => {
+      if (params.channelId) {
+        const rawId = params.channelId.trim();
+        const byId = pool.find(
+          (c) => c.id === rawId || c.id === `xt-${rawId}` || c.tvgId === rawId,
+        );
+        if (byId) return byId;
+      }
+      if (params.channelNumber) {
+        const byNum = pool.find((c) => c.number === params.channelNumber);
+        if (byNum) return byNum;
+      }
+      if (params.channelName) {
+        const q = params.channelName.trim().toLowerCase();
+        const exact = pool.find((c) => c.name.toLowerCase() === q);
+        if (exact) return exact;
+        const partial = pool.find((c) => c.name.toLowerCase().includes(q));
+        if (partial) return partial;
+      }
+      return null;
+    };
+
+    const run = async () => {
+      setVodPlayback(null);
+      setSelectedSeries(null);
+      setActiveModal('none');
+
+      const openFullscreen = params.fullscreen !== false;
+
+      // 1) Reprodução direta por URL de stream
+      if (params.streamUrl) {
+        const directChannel: Channel = {
+          id: params.channelId || `deeplink-${Date.now()}`,
+          number: params.channelNumber || 0,
+          name: params.title || params.channelName || 'Transmissão Direta',
+          url: params.streamUrl,
+          logo: params.logo,
+          group: params.group || 'Deep-Link',
+          streamType: 'auto',
+        };
+        setAppMode('live');
+        tuneChannel(directChannel, openFullscreen);
+        showToast(`Abrindo ${directChannel.name}`);
+        return;
+      }
+
+      // 2) Retomar último canal assistido
+      if (params.action === 'last') {
+        setAppMode('live');
+        const target =
+          loadLastChannel() ||
+          restoredLastChannel ||
+          recentChannelsTop6[0] ||
+          channels[0] ||
+          null;
+        if (target) {
+          if (
+            target.group &&
+            (liveCategories.length === 0 ||
+              liveCategories.some((c) => c.category_name === target.group))
+          ) {
+            setSelectedGroup(target.group);
+          }
+          tuneChannel(target, openFullscreen);
+          showToast(`Retomando ${target.name}`);
+        } else {
+          showToast('Nenhum canal recente encontrado para retomar.');
+        }
+        return;
+      }
+
+      // 3) Troca direta de modo (Filmes / Séries) quando não há alvo de canal ao vivo
+      const hasChannelQuery = Boolean(
+        params.channelId || params.channelNumber || params.channelName,
+      );
+      if ((params.mode === 'movies' || params.mode === 'series') && !hasChannelQuery) {
+        setViewMode('guide');
+        setAppMode(params.mode);
+        setFocusedColumn('groups');
+        return;
+      }
+
+      // 4) Busca de canal específico ou grupo em TV ao Vivo
+      setAppMode('live');
+
+      const seen = new Set<string>();
+      const basePool: Channel[] = [];
+      for (const ch of [
+        ...channels,
+        ...favoriteChannelsOrdered,
+        ...recentChannels,
+        ...(restoredLastChannel ? [restoredLastChannel] : []),
+      ]) {
+        if (!seen.has(ch.id)) {
+          seen.add(ch.id);
+          basePool.push(ch);
+        }
+      }
+
+      let matched = hasChannelQuery ? findChannelInPool(basePool) : null;
+
+      // Em listas Xtream sob demanda, busca na categoria pedida ou na lista completa
+      if (!matched && hasChannelQuery && activePlaylist?.type === 'xtream') {
+        try {
+          if (params.group && liveCategories.length > 0) {
+            const cat = liveCategories.find(
+              (c) => c.category_name.toLowerCase() === params.group!.toLowerCase(),
+            );
+            if (cat) {
+              const catChannels = await loadXtreamChannelsByCategory(
+                activePlaylist,
+                cat.category_id,
+                cat.category_name,
+                settings.corsProxy,
+              );
+              if (cancelled) return;
+              liveCacheRef.current[cat.category_name] = catChannels;
+              setChannels((prev) => {
+                const existing = new Set(prev.map((c) => c.id));
+                const additions = catChannels.filter((c) => !existing.has(c.id));
+                return additions.length ? [...prev, ...additions] : prev;
+              });
+              matched = findChannelInPool(catChannels);
+            }
+          }
+
+          if (!matched) {
+            const allRes = await loadXtreamChannels(activePlaylist, settings.corsProxy);
+            if (cancelled) return;
+            matched = findChannelInPool(allRes.channels);
+            if (matched) {
+              const found = matched;
+              setChannels((prev) =>
+                prev.some((c) => c.id === found.id) ? prev : [...prev, found],
+              );
+            }
+          }
+        } catch {
+          // Ignora falha de fallback
+        }
+      }
+
+      if (cancelled) return;
+
+      if (matched) {
+        if (params.group) {
+          const upper = params.group.toUpperCase();
+          if (upper === 'FAV' || upper === 'RECENT' || upper === 'ALL') {
+            setSelectedGroup(upper);
+          } else {
+            const grpMatch = groups.find(
+              (g) => g.name.toLowerCase() === params.group!.toLowerCase(),
+            );
+            setSelectedGroup(grpMatch ? getGroupKey(grpMatch) : matched.group);
+          }
+        } else if (
+          matched.group &&
+          (liveCategories.length === 0 ||
+            liveCategories.some((c) => c.category_name === matched!.group))
+        ) {
+          setSelectedGroup(matched.group);
+        }
+        tuneChannel(matched, openFullscreen);
+        showToast(`Deep-link: ${matched.name}`);
+        return;
+      }
+
+      // Se informou apenas grupo/categoria
+      if (params.group) {
+        const upper = params.group.toUpperCase();
+        if (upper === 'FAV' || upper === 'RECENT' || upper === 'ALL') {
+          setSelectedGroup(upper);
+        } else {
+          const grpMatch = groups.find(
+            (g) => g.name.toLowerCase() === params.group!.toLowerCase(),
+          );
+          if (grpMatch) setSelectedGroup(getGroupKey(grpMatch));
+        }
+        setViewMode('guide');
+        setFocusedColumn('channels');
+        return;
+      }
+
+      if (hasChannelQuery) {
+        showToast('Canal do deep-link não encontrado na lista ativa.');
+      }
+    };
+
+    void run();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    activeModal,
+    activePlaylist,
+    activePlaylistId,
+    channels,
+    favoriteChannelsOrdered,
+    groups,
+    hasLoadedInitialPlaylist,
+    liveCategories,
+    loadingPlaylist,
+    pendingDeepLink,
+    playlists,
+    recentChannels,
+    recentChannelsTop6,
+    restoredLastChannel,
+    settings.corsProxy,
+    showToast,
+    tuneChannel,
+  ]);
+
+  // ─── Toolbar oculta retrátil (canto esquerdo) ─────────────────────────────
+  const openToolbar = useCallback(() => {
+    const defaultIdx = appMode === 'live' ? 0 : appMode === 'movies' ? 1 : 2;
+    setToolbarIndex(defaultIdx);
+    setFocusedColumn('toolbar');
+  }, [appMode]);
+
+  const activateToolbarItem = useCallback(
+    (idx: number) => {
+      setToolbarIndex(idx);
+      if (idx === 0) {
+        setAppMode('live');
+        setFocusedColumn('groups');
+      } else if (idx === 1) {
+        setViewMode('guide');
+        setAppMode('movies');
+        setFocusedColumn('groups');
+        if (activePlaylist) loadVodData(activePlaylist, vodCategoryId);
+      } else if (idx === 2) {
+        setViewMode('guide');
+        setAppMode('series');
+        setFocusedColumn('groups');
+        if (activePlaylist) loadSeriesData(activePlaylist, seriesCategoryId);
+      } else if (idx === 3) {
+        setFocusedColumn('groups');
+        setActiveModal('playlists');
+      } else if (idx === 4) {
+        setFocusedColumn('groups');
+        setActiveModal('search');
+      } else if (idx === 5) {
+        setFocusedColumn('groups');
+        setActiveModal('settings');
+      }
+    },
+    [activePlaylist, loadSeriesData, loadVodData, seriesCategoryId, vodCategoryId],
+  );
+
   // ─── Navegação por teclado / controle remoto ──────────────────────────────
   // (os modos VOD delegam para VodBrowser e SeriesDetailModal, que têm seus próprios handlers)
   useEffect(() => {
@@ -1036,41 +1333,24 @@ export const App: React.FC = () => {
       if (appMode === 'movies' || appMode === 'series') {
         if (e.keyCode === WEBOS_KEYS.MENU) {
           e.preventDefault();
-          setFocusedColumn('toolbar');
+          openToolbar();
           return;
         }
         if (focusedColumn === 'toolbar') {
-          if (isLeftKey(e)) {
+          if (isUpKey(e)) {
             e.preventDefault();
             setToolbarIndex((i) => Math.max(0, i - 1));
-          } else if (isRightKey(e)) {
-            e.preventDefault();
-            if (toolbarIndex < 5) {
-              setToolbarIndex((i) => i + 1);
-            } else {
-              setFocusedColumn('groups');
-            }
           } else if (isDownKey(e)) {
             e.preventDefault();
-            setFocusedColumn('groups');
-          } else if (isBackKey(e)) {
+            setToolbarIndex((i) => Math.min(5, i + 1));
+          } else if (isRightKey(e) || isBackKey(e)) {
             e.preventDefault();
-            setAppMode('live');
             setFocusedColumn('groups');
+          } else if (isLeftKey(e)) {
+            e.preventDefault();
           } else if (isEnterKey(e)) {
             e.preventDefault();
-            if (toolbarIndex === 0) {
-              setAppMode('live');
-              setFocusedColumn('groups');
-            } else if (toolbarIndex === 1) {
-              setAppMode('movies');
-              setFocusedColumn('groups');
-            } else if (toolbarIndex === 2) {
-              setAppMode('series');
-              setFocusedColumn('groups');
-            } else if (toolbarIndex === 3) setActiveModal('playlists');
-            else if (toolbarIndex === 4) setActiveModal('search');
-            else if (toolbarIndex === 5) setActiveModal('settings');
+            activateToolbarItem(toolbarIndex);
           }
           return;
         }
@@ -1082,9 +1362,7 @@ export const App: React.FC = () => {
 
           if (isUpKey(e)) {
             e.preventDefault();
-            if (idx <= 0) {
-              setFocusedColumn('toolbar');
-            } else {
+            if (idx > 0) {
               const nextCat = cats[idx - 1];
               if (nextCat && activePlaylist) {
                 if (appMode === 'movies') {
@@ -1116,7 +1394,7 @@ export const App: React.FC = () => {
             }
           } else if (isLeftKey(e)) {
             e.preventDefault();
-            setFocusedColumn('toolbar');
+            openToolbar();
           } else if (isRightKey(e) || isEnterKey(e)) {
             e.preventDefault();
             if (appMode === 'movies') setVodFocusedIdx(0);
@@ -1280,7 +1558,7 @@ export const App: React.FC = () => {
       // Modo GUIDE
       if (e.keyCode === WEBOS_KEYS.MENU) {
         e.preventDefault();
-        setFocusedColumn('toolbar');
+        openToolbar();
         return;
       }
       if (isBackKey(e) || (viewMode === 'epg_overlay' && e.keyCode === WEBOS_KEYS.GUIDE)) {
@@ -1306,9 +1584,9 @@ export const App: React.FC = () => {
       if (isLeftKey(e)) {
         e.preventDefault();
         if (focusedColumn === 'toolbar') {
-          setToolbarIndex((i) => Math.max(0, i - 1));
+          return;
         } else if (focusedColumn === 'groups') {
-          setFocusedColumn('toolbar');
+          openToolbar();
         } else if (focusedColumn === 'epg') {
           if (focusedProgramIndex > 0 && selectedChannel) {
             const nextIdx = focusedProgramIndex - 1;
@@ -1327,11 +1605,7 @@ export const App: React.FC = () => {
       if (isRightKey(e)) {
         e.preventDefault();
         if (focusedColumn === 'toolbar') {
-          if (toolbarIndex < 5) {
-            setToolbarIndex((i) => i + 1);
-          } else {
-            setFocusedColumn('channels');
-          }
+          setFocusedColumn('groups');
         } else if (focusedColumn === 'groups') {
           setFocusedColumn('channels');
         } else if (focusedColumn === 'channels') {
@@ -1355,12 +1629,13 @@ export const App: React.FC = () => {
       }
       if (isUpKey(e)) {
         e.preventDefault();
-        if (focusedColumn === 'toolbar') return;
+        if (focusedColumn === 'toolbar') {
+          setToolbarIndex((i) => Math.max(0, i - 1));
+          return;
+        }
         if (focusedColumn === 'groups') {
           const idx = groups.findIndex((g) => getGroupKey(g) === selectedGroup);
-          if (idx <= 0) {
-            setFocusedColumn('toolbar');
-          } else {
+          if (idx > 0) {
             const nextIdx = idx - 1;
             if (groups[nextIdx]) setSelectedGroup(getGroupKey(groups[nextIdx]));
           }
@@ -1379,7 +1654,7 @@ export const App: React.FC = () => {
       if (isDownKey(e)) {
         e.preventDefault();
         if (focusedColumn === 'toolbar') {
-          setFocusedColumn('groups');
+          setToolbarIndex((i) => Math.min(5, i + 1));
           return;
         }
         if (focusedColumn === 'groups') {
@@ -1401,17 +1676,7 @@ export const App: React.FC = () => {
       if (isEnterKey(e)) {
         e.preventDefault();
         if (focusedColumn === 'toolbar') {
-          if (toolbarIndex === 0) setAppMode('live');
-          else if (toolbarIndex === 1) {
-            setViewMode('guide');
-            setAppMode('movies');
-          } else if (toolbarIndex === 2) {
-            setViewMode('guide');
-            setAppMode('series');
-          }
-          else if (toolbarIndex === 3) setActiveModal('playlists');
-          else if (toolbarIndex === 4) setActiveModal('search');
-          else if (toolbarIndex === 5) setActiveModal('settings');
+          activateToolbarItem(toolbarIndex);
         } else if (focusedColumn === 'groups') {
           setFocusedColumn('channels');
         } else if (selectedChannel) {
@@ -1423,6 +1688,7 @@ export const App: React.FC = () => {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
+    activateToolbarItem,
     activeModal,
     activePlaylist,
     appMode,
@@ -1437,6 +1703,7 @@ export const App: React.FC = () => {
     loadVodData,
     loadSeriesData,
     numericEntry,
+    openToolbar,
     osdActionIndex,
     osdFocusZone,
     osdRecentIndex,
@@ -1486,30 +1753,18 @@ export const App: React.FC = () => {
 
   // ─── Toolbar: botões e índices ─────────────────────────────────────────────
   const TOOLBAR_ITEMS = [
-    { id: 'live', icon: <Tv size={15} />, label: 'TV ao Vivo' },
-    { id: 'movies', icon: <Film size={15} />, label: 'Filmes' },
-    { id: 'series', icon: <Tv2 size={15} />, label: 'Séries' },
-    { id: 'playlists', icon: <ListVideo size={15} />, label: 'Listas' },
-    { id: 'search', icon: <Search size={15} />, label: 'Buscar' },
-    { id: 'settings', icon: <Settings size={15} />, label: null },
+    { id: 'live', icon: <Tv size={18} />, label: 'TV ao Vivo' },
+    { id: 'movies', icon: <Film size={18} />, label: 'Filmes' },
+    { id: 'series', icon: <Tv2 size={18} />, label: 'Séries' },
+    { id: 'playlists', icon: <ListVideo size={18} />, label: 'Listas' },
+    { id: 'search', icon: <Search size={18} />, label: 'Buscar' },
+    { id: 'settings', icon: <Settings size={18} />, label: 'Ajustes' },
   ] as const;
 
+  const isToolbarOpen = focusedColumn === 'toolbar';
+
   const handleToolbarClick = (idx: number) => {
-    setToolbarIndex(idx);
-    setFocusedColumn('toolbar');
-    const id = TOOLBAR_ITEMS[idx].id;
-    if (id === 'live') setAppMode('live');
-    else if (id === 'movies') {
-      setViewMode('guide');
-      setAppMode('movies');
-      if (activePlaylist) loadVodData(activePlaylist, vodCategoryId);
-    } else if (id === 'series') {
-      setViewMode('guide');
-      setAppMode('series');
-      if (activePlaylist) loadSeriesData(activePlaylist, seriesCategoryId);
-    } else if (id === 'playlists') setActiveModal('playlists');
-    else if (id === 'search') setActiveModal('search');
-    else if (id === 'settings') setActiveModal('settings');
+    activateToolbarItem(idx);
   };
 
   // ─── RENDER ───────────────────────────────────────────────────────────────
@@ -1579,6 +1834,73 @@ export const App: React.FC = () => {
               : undefined
           }
         >
+          {/* Gatilho discreto no canto esquerdo (mouse / Magic Remote) */}
+          {!isToolbarOpen && (
+            <button
+              type="button"
+              className={`left-toolbar-edge-trigger ${
+                focusedColumn === 'groups' ? 'is-hint-active' : ''
+              }`}
+              onClick={openToolbar}
+              title="Abrir menu lateral (◀)"
+              aria-label="Abrir menu lateral"
+            >
+              <span className="left-toolbar-edge-pill" />
+            </button>
+          )}
+
+          {/* Backdrop e Toolbar oculta retrátil no canto esquerdo */}
+          <div
+            className={`left-toolbar-backdrop ${isToolbarOpen ? 'is-open' : ''}`}
+            onClick={() => setFocusedColumn('groups')}
+            aria-hidden={!isToolbarOpen}
+          />
+          <nav
+            className={`left-toolbar-drawer ${isToolbarOpen ? 'is-open' : ''}`}
+            aria-label="Menu principal"
+            aria-hidden={!isToolbarOpen}
+          >
+            <div className="left-toolbar-header">
+              <div className="brand-logo">
+                <Tv size={20} />
+                <span>PkPlayer</span>
+                <small>webOS</small>
+              </div>
+              <span className="left-toolbar-subtitle">Menu</span>
+            </div>
+
+            <div className="sidebar-actions">
+              {TOOLBAR_ITEMS.map((item, idx) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  tabIndex={isToolbarOpen ? 0 : -1}
+                  className={`sidebar-tool-btn ${
+                    isToolbarOpen && toolbarIndex === idx ? 'has-focus' : ''
+                  } ${
+                    (item.id === 'live' && appMode === 'live') ||
+                    (item.id === 'movies' && appMode === 'movies') ||
+                    (item.id === 'series' && appMode === 'series')
+                      ? 'is-mode-active'
+                      : ''
+                  }`}
+                  onMouseEnter={() => setToolbarIndex(idx)}
+                  onClick={() => handleToolbarClick(idx)}
+                  title={item.label}
+                >
+                  {item.icon}
+                  <span>{item.label}</span>
+                </button>
+              ))}
+            </div>
+
+            <div className="left-toolbar-footer">
+              <span>▲▼ Navegar</span>
+              <span>OK Abrir</span>
+              <span>▶ Fechar</span>
+            </div>
+          </nav>
+
           {/* Coluna 1: Sidebar */}
           <aside className={`groups-sidebar ${focusedColumn === 'groups' ? 'is-zone-active' : ''}`}>
             <div className="brand-header">
@@ -1591,30 +1913,6 @@ export const App: React.FC = () => {
                 <Clock size={13} />
                 {formatClock(nowMs)}
               </span>
-            </div>
-
-            {/* Toolbar: TV / Filmes / Séries / Listas / Buscar / Ajustes */}
-            <div className="sidebar-actions">
-              {TOOLBAR_ITEMS.map((item, idx) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={`sidebar-tool-btn ${
-                    focusedColumn === 'toolbar' && toolbarIndex === idx ? 'has-focus' : ''
-                  } ${
-                    (item.id === 'live' && appMode === 'live') ||
-                    (item.id === 'movies' && appMode === 'movies') ||
-                    (item.id === 'series' && appMode === 'series')
-                      ? 'is-mode-active'
-                      : ''
-                  }`}
-                  onClick={() => handleToolbarClick(idx)}
-                  title={item.label ?? 'Ajustes'}
-                >
-                  {item.icon}
-                  {item.label}
-                </button>
-              ))}
             </div>
 
             <div className="active-playlist-chip">

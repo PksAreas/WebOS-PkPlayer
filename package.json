@@ -1,6 +1,6 @@
 {
   "name": "webos-pkplayer",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "description": "IPTV e VOD Player para LG webOS (WebOS-PkPlayer)",
   "scripts": {

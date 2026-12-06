@@ -36,7 +36,7 @@ O arquivo `.ipk` será gerado na pasta `release/`.
 ```bash
 npx @webos-tools/cli ares-setup-device
 npx @webos-tools/cli ares-novacom --device <NOME_DA_TV> --getkey
-npx @webos-tools/cli ares-install --device <NOME_DA_TV> release/com.pkplayer.webos_1.0.1_all.ipk
+npx @webos-tools/cli ares-install --device <NOME_DA_TV> release/com.pkplayer.webos_1.0.2_all.ipk
 npx @webos-tools/cli ares-launch --device <NOME_DA_TV> com.pkplayer.webos
 ```
 
@@ -51,3 +51,28 @@ Se você já possui o **Homebrew Channel** instalado na sua TV LG webOS, pode ad
    https://raw.githubusercontent.com/PksAreas/WebOS-PkPlayer/main/repo.json
    ```
 4. Salve e volte para a lista de aplicativos — o **PkPlayer** aparecerá na categoria **Media** pronto para instalar e atualizar.
+
+## Deep-Link (Abrir direto em um canal ou no último assistido)
+
+O app escuta `webOSLaunch`, `webOSRelaunch` (`launchParams`) e parâmetros na URL (para testes no navegador), permitindo abrir ou retomar o **PkPlayer** diretamente no conteúdo desejado (ex.: via `ares-launch`, Home Assistant ou atalhos externos):
+
+```bash
+# Retomar imediatamente o último canal assistido em tela cheia
+npx @webos-tools/cli ares-launch --device <NOME_DA_TV> com.pkplayer.webos -p '{"action":"last","fullscreen":true}'
+
+# Abrir direto por número, nome ou ID do canal
+npx @webos-tools/cli ares-launch --device <NOME_DA_TV> com.pkplayer.webos -p '{"channelNumber":1,"fullscreen":true}'
+npx @webos-tools/cli ares-launch --device <NOME_DA_TV> com.pkplayer.webos -p '{"channelName":"Esporte Total 1","fullscreen":true}'
+npx @webos-tools/cli ares-launch --device <NOME_DA_TV> com.pkplayer.webos -p '{"channelId":"xt-12345","fullscreen":true}'
+
+# Abrir direto em Filmes ou Séries
+npx @webos-tools/cli ares-launch --device <NOME_DA_TV> com.pkplayer.webos -p '{"mode":"movies"}'
+```
+
+Parâmetros suportados: `action` (`"last"`), `channelId` (ou `contentId`), `channelNumber`, `channelName`, `group`, `mode` (`"live" | "movies" | "series"`), `fullscreen` (`true` por padrão ao sintonizar canal), `playlistId`, `streamUrl` (com `title` e `logo` opcionais).
+
+Para testar no navegador local:
+```text
+http://localhost:5173/?action=last&fullscreen=true
+http://localhost:5173/?channelNumber=2&fullscreen=true
+```

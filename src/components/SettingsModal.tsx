@@ -206,7 +206,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <strong>Atalhos do Controle Remoto LG / Teclado</strong>
           </div>
           <div className="remote-legend-grid">
-            <span><b>Setas</b>: Navegar Grupos, Canais e EPG</span>
+            <span><b>Setas</b>: Navegar Menu (◀), Grupos, Canais e EPG</span>
             <span><b>OK / Enter</b>: Preview / Tela Cheia / OSD</span>
             <span><b>Voltar / Esc</b>: Guia TV / Sair da Tela Cheia</span>
             <span><b>Ch+ / Ch- (PgUp/PgDn)</b>: Trocar canal</span>
