@@ -36,7 +36,7 @@ O arquivo `.ipk` será gerado na pasta `release/`.
 ```bash
 npx @webos-tools/cli ares-setup-device
 npx @webos-tools/cli ares-novacom --device <NOME_DA_TV> --getkey
-npx @webos-tools/cli ares-install --device <NOME_DA_TV> release/com.pkplayer.webos_1.0.2_all.ipk
+npx @webos-tools/cli ares-install --device <NOME_DA_TV> release/com.pkplayer.webos_1.0.4_all.ipk
 npx @webos-tools/cli ares-launch --device <NOME_DA_TV> com.pkplayer.webos
 ```
 
