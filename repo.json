@@ -33,9 +33,9 @@
         "rootRequired": false,
         "ipkUrl": "https://github.com/PksAreas/WebOS-PkPlayer/releases/latest/download/com.pkplayer.webos_1.0.3_all.ipk",
         "ipkHash": {
-          "sha256": "04184918c1db374df9f9bb3878d1f518adc6f13dc7affecf937c40398d61ea0f"
+          "sha256": "5514ffc2ff8d40692f3e2b3d3cc5d06fdd7403d303d9590ee84991adf468eefd"
         },
-        "ipkSize": 343532
+        "ipkSize": 343762
       }
     }
   ]
