@@ -1,4 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { App as CapApp } from '@capacitor/app';
+import { StatusBar, Style } from '@capacitor/status-bar';
 import {
   ArrowUpDown,
   Clock,
@@ -8,6 +11,7 @@ import {
   ListVideo,
   Loader2,
   Maximize2,
+  Menu,
   Search,
   Settings,
   Star,
@@ -219,6 +223,40 @@ export const App: React.FC = () => {
   const [previewRect, setPreviewRect] = useState<PreviewBoxRect | null>(null);
   const osdTimerRef = useRef<number | null>(null);
   const numericTimerRef = useRef<number | null>(null);
+  const atRootScreenRef = useRef<boolean>(true);
+
+  useEffect(() => {
+    atRootScreenRef.current =
+      activeModal === 'none' &&
+      !selectedSeries &&
+      !vodPlayback &&
+      viewMode === 'guide' &&
+      focusedColumn !== 'toolbar' &&
+      appMode === 'live';
+  }, [activeModal, selectedSeries, vodPlayback, viewMode, focusedColumn, appMode]);
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    void StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
+    void StatusBar.setBackgroundColor({ color: '#090d16' }).catch(() => {});
+    void StatusBar.setStyle({ style: Style.Dark }).catch(() => {});
+
+    let handle: { remove: () => Promise<void> } | null = null;
+    void CapApp.addListener('backButton', () => {
+      if (atRootScreenRef.current) {
+        void CapApp.minimizeApp();
+      } else {
+        window.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true }),
+        );
+      }
+    }).then((h) => {
+      handle = h;
+    });
+    return () => {
+      void handle?.remove();
+    };
+  }, []);
 
   // Refs para auto-scroll da barra de grupos
   const groupsScrollRef = useRef<HTMLDivElement | null>(null);
@@ -2059,7 +2097,7 @@ export const App: React.FC = () => {
               <div className="brand-logo">
                 <Tv size={20} />
                 <span>PkPlayer</span>
-                <small>webOS</small>
+                <small>{Capacitor.isNativePlatform() ? 'Android' : 'webOS'}</small>
               </div>
               <span className="left-toolbar-subtitle">Menu</span>
             </div>
@@ -2102,7 +2140,7 @@ export const App: React.FC = () => {
               <div className="brand-logo">
                 <Tv size={20} />
                 <span>PkPlayer</span>
-                <small>webOS</small>
+                <small>{Capacitor.isNativePlatform() ? 'Android' : 'webOS'}</small>
               </div>
               <span className="clock-pill">
                 <Clock size={13} />
@@ -2220,6 +2258,69 @@ export const App: React.FC = () => {
 
           {/* Área direita: Live TV ou VOD */}
           <main className="guide-main">
+            {/* Barra superior compacta para Smartphone e Tablet */}
+            <header className="mobile-topbar">
+              <button
+                type="button"
+                className="mobile-topbar-icon-btn"
+                onClick={openToolbar}
+                aria-label="Menu"
+              >
+                <Menu size={18} />
+              </button>
+              <div className="mobile-mode-tabs">
+                <button
+                  type="button"
+                  className={appMode === 'live' ? 'is-active' : ''}
+                  onClick={() => activateToolbarItem(0)}
+                >
+                  TV
+                </button>
+                <button
+                  type="button"
+                  className={appMode === 'movies' ? 'is-active' : ''}
+                  onClick={() => activateToolbarItem(1)}
+                >
+                  Filmes
+                </button>
+                <button
+                  type="button"
+                  className={appMode === 'series' ? 'is-active' : ''}
+                  onClick={() => activateToolbarItem(2)}
+                >
+                  Séries
+                </button>
+              </div>
+              <div className="mobile-topbar-actions">
+                {appMode === 'live' && (
+                  <button
+                    type="button"
+                    className="mobile-topbar-icon-btn"
+                    onClick={() => setActiveModal('search')}
+                    aria-label="Buscar"
+                  >
+                    <Search size={17} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="mobile-topbar-icon-btn"
+                  onClick={() => setActiveModal('playlists')}
+                  aria-label="Listas"
+                >
+                  <ListVideo size={17} />
+                </button>
+                <button
+                  type="button"
+                  className="mobile-topbar-icon-btn"
+                  onClick={() => setActiveModal('settings')}
+                  aria-label="Configurações"
+                >
+                  <Settings size={17} />
+                </button>
+              </div>
+            </header>
+
             {/* ── LIVE TV ── */}
             {appMode === 'live' && (
               <>
@@ -2307,7 +2408,12 @@ export const App: React.FC = () => {
                     )}
                   </div>
                   {viewMode === 'guide' && (
-                    <div className="preview-anchor" ref={previewAnchorRef} />
+                    <div
+                      className="preview-anchor"
+                      ref={previewAnchorRef}
+                      onClick={() => playingChannel && setViewMode('fullscreen')}
+                      title="Toque para abrir em tela cheia"
+                    />
                   )}
                 </section>
 
