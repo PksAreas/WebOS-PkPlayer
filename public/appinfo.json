@@ -1,6 +1,6 @@
 {
   "id": "com.pkplayer.webos",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "vendor": "WebOS-PkPlayer",
   "type": "web",
   "main": "index.html",

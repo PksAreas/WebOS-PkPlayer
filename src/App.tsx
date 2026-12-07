@@ -27,6 +27,7 @@ import {
   FocusColumn,
   PlaylistSource,
   Series,
+  TraktConfig,
   VodCategory,
   VodPlaybackState,
   VodStream,
@@ -46,6 +47,7 @@ import {
   loadRecentChannels,
   loadRecents,
   loadSettings,
+  loadTraktConfig,
   loadVodHistory,
   loadWatchedEpisodes,
   markSetupCompleted,
@@ -57,6 +59,7 @@ import {
   saveRecentChannels,
   saveRecents,
   saveSettings,
+  saveTraktConfig,
   saveVodHistory,
   saveWatchedEpisodes,
 } from './services/storage';
@@ -73,6 +76,14 @@ import {
   loadXtreamChannelsByCategory,
   XtreamLiveCategory,
 } from './services/xtreamClient';
+import {
+  fetchTraktWatchedSummary,
+  getCachedTraktId,
+  normalizeMediaTitle,
+  resolveTraktId,
+  scrobbleTrakt,
+  TraktWatchedSummary,
+} from './services/traktClient';
 import {
   getInitialWebOSLaunchParams,
   isBackKey,
@@ -171,6 +182,14 @@ export const App: React.FC = () => {
   const [watchedEpisodes, setWatchedEpisodes] = useState<Record<string, boolean>>(() =>
     loadWatchedEpisodes(),
   );
+  const [traktConfig, setTraktConfig] = useState<TraktConfig>(() => loadTraktConfig());
+  const [traktSummary, setTraktSummary] = useState<TraktWatchedSummary | null>(null);
+  const [syncingTrakt, setSyncingTrakt] = useState(false);
+  const [lastTraktScrobble, setLastTraktScrobble] = useState<string>('');
+  const [vodCacheTick, setVodCacheTick] = useState(0);
+  const [seriesCacheTick, setSeriesCacheTick] = useState(0);
+  const [selectedSeriesTraktId, setSelectedSeriesTraktId] = useState<number | null>(null);
+  const lastTraktSyncRef = useRef<number>(0);
 
   // ─── Live TV: navegação ────────────────────────────────────────────────────
   const [selectedGroup, setSelectedGroup] = useState<string>('ALL');
@@ -393,7 +412,18 @@ export const App: React.FC = () => {
       if (requestedCatId === '__CONTINUE__' || requestedCatId === '__REWATCH__') {
         setVodCategoryId(requestedCatId);
         setVodError(null);
-        setVodLoading(false);
+        if (traktConfig.accessToken && !vodCacheRef.current['__ALL__']) {
+          setVodLoading(true);
+          try {
+            const allMovies = await loadVodStreams(source, settings.corsProxy);
+            vodCacheRef.current['__ALL__'] = allMovies;
+            setVodCacheTick((t) => t + 1);
+          } finally {
+            setVodLoading(false);
+          }
+        } else {
+          setVodLoading(false);
+        }
         return;
       }
       setVodLoading(true);
@@ -446,7 +476,18 @@ export const App: React.FC = () => {
       if (requestedCatId === '__CONTINUE__' || requestedCatId === '__REWATCH__') {
         setSeriesCategoryId(requestedCatId);
         setSeriesError(null);
-        setSeriesLoading(false);
+        if (traktConfig.accessToken && !seriesCacheRef.current['__ALL__']) {
+          setSeriesLoading(true);
+          try {
+            const allShows = await loadSeries(source, settings.corsProxy);
+            seriesCacheRef.current['__ALL__'] = allShows;
+            setSeriesCacheTick((t) => t + 1);
+          } finally {
+            setSeriesLoading(false);
+          }
+        } else {
+          setSeriesLoading(false);
+        }
         return;
       }
       setSeriesLoading(true);
@@ -857,10 +898,13 @@ export const App: React.FC = () => {
     [seriesCategories],
   );
 
+  const isSubtitledVariant = (name: string) =>
+    /(\[(?:leg|l)\]|\((?:leg|l)\)|\b(?:leg|legendado)\b)/i.test(name);
+
   const displayedVodItems = useMemo<VodStream[]>(() => {
     if (vodCategoryId === '__CONTINUE__' || vodCategoryId === '__REWATCH__') {
       const wantCompleted = vodCategoryId === '__REWATCH__';
-      return vodHistory
+      const localList: VodStream[] = vodHistory
         .filter((h) => h.kind === 'movie' && h.completed === wantCompleted)
         .map((h) => ({
           stream_id: h.id,
@@ -870,14 +914,39 @@ export const App: React.FC = () => {
           year: h.year,
           container_extension: h.containerExtension,
         }));
+      if (!traktSummary) return localList;
+
+      const seenIds = new Set(localList.map((m) => m.stream_id));
+      const seenTitles = new Set(localList.map((m) => normalizeMediaTitle(m.name)));
+      const pool =
+        vodCacheRef.current['__ALL__'] || Object.values(vodCacheRef.current).flat();
+      const bestByTitle = new Map<string, VodStream>();
+      for (const m of pool) {
+        if (seenIds.has(m.stream_id)) continue;
+        const key = normalizeMediaTitle(m.name);
+        if (!key || seenTitles.has(key)) continue;
+        const traktId = getCachedTraktId('movie', m.name);
+        const match = wantCompleted
+          ? traktSummary.watchedMovies.has(key) ||
+            (traktId !== undefined && traktSummary.watchedMovieIds.has(traktId))
+          : traktSummary.inProgressMovies[key] !== undefined ||
+            (traktId !== undefined && traktSummary.inProgressMovieIds[traktId] !== undefined);
+        if (match) {
+          const prev = bestByTitle.get(key);
+          if (!prev || (isSubtitledVariant(prev.name) && !isSubtitledVariant(m.name))) {
+            bestByTitle.set(key, m);
+          }
+        }
+      }
+      return [...localList, ...bestByTitle.values()];
     }
     return vodItems;
-  }, [vodCategoryId, vodHistory, vodItems]);
+  }, [vodCategoryId, vodHistory, vodItems, traktSummary, vodCacheTick]);
 
   const displayedSeriesItems = useMemo<Series[]>(() => {
     if (seriesCategoryId === '__CONTINUE__' || seriesCategoryId === '__REWATCH__') {
       const wantCompleted = seriesCategoryId === '__REWATCH__';
-      return vodHistory
+      const localList: Series[] = vodHistory
         .filter((h) => h.kind === 'series' && h.completed === wantCompleted)
         .map((h) => ({
           series_id: h.id,
@@ -886,15 +955,138 @@ export const App: React.FC = () => {
           rating: h.rating,
           release_date: h.year ? String(h.year) : undefined,
         }));
+      if (!traktSummary) return localList;
+
+      const seenIds = new Set(localList.map((s) => s.series_id));
+      const seenTitles = new Set(localList.map((s) => normalizeMediaTitle(s.name)));
+      const pool =
+        seriesCacheRef.current['__ALL__'] || Object.values(seriesCacheRef.current).flat();
+      const bestByTitle = new Map<string, Series>();
+      for (const s of pool) {
+        if (seenIds.has(s.series_id)) continue;
+        const key = normalizeMediaTitle(s.name);
+        if (!key || seenTitles.has(key)) continue;
+        const traktId = getCachedTraktId('show', s.name);
+        const hasWatched =
+          (traktSummary.watchedEpisodesByShow[key]?.size ?? 0) > 0 ||
+          (traktId !== undefined &&
+            (traktSummary.watchedEpisodesByShowId[traktId]?.size ?? 0) > 0);
+        const hasInProgress =
+          traktSummary.inProgressShows[key] !== undefined ||
+          (traktId !== undefined && traktSummary.inProgressShowIds[traktId] !== undefined);
+        const match = wantCompleted ? hasWatched : hasInProgress || hasWatched;
+        if (match) {
+          const prev = bestByTitle.get(key);
+          if (!prev || (isSubtitledVariant(prev.name) && !isSubtitledVariant(s.name))) {
+            bestByTitle.set(key, s);
+          }
+        }
+      }
+      return [...localList, ...bestByTitle.values()];
     }
     return seriesItems;
-  }, [seriesCategoryId, vodHistory, seriesItems]);
+  }, [seriesCategoryId, vodHistory, seriesItems, traktSummary, seriesCacheTick]);
 
   // ─── Tecla BACK para sair do player VOD ───────────────────────────────────
   const stopVod = useCallback(() => {
     setVodPlayback(null);
     setViewMode('guide');
   }, []);
+
+  // ─── Trakt.tv: sincronização e scrobble ─────────────────────────────────
+  const updateTraktConfig = useCallback((next: TraktConfig) => {
+    setTraktConfig(next);
+    saveTraktConfig(next);
+  }, []);
+
+  const syncTraktNow = useCallback(
+    async (silent = false) => {
+      if (!traktConfig.accessToken) return;
+      lastTraktSyncRef.current = Date.now();
+      setSyncingTrakt(true);
+      try {
+        const summary = await fetchTraktWatchedSummary(traktConfig, updateTraktConfig);
+        if (summary) {
+          setTraktSummary(summary);
+          if (!silent) showToast('Histórico sincronizado com o Trakt.tv!');
+        }
+      } catch {
+        if (!silent) showToast('Não foi possível sincronizar com o Trakt.tv.');
+      } finally {
+        setSyncingTrakt(false);
+      }
+    },
+    [traktConfig, updateTraktConfig, showToast],
+  );
+
+  useEffect(() => {
+    if (traktConfig.accessToken) {
+      syncTraktNow(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [traktConfig.accessToken]);
+
+  useEffect(() => {
+    if (!traktConfig.accessToken) return;
+    const maybeSync = () => {
+      if (document.visibilityState === 'hidden') return;
+      if (Date.now() - lastTraktSyncRef.current > 15_000) {
+        syncTraktNow(true);
+      }
+    };
+    window.addEventListener('focus', maybeSync);
+    document.addEventListener('visibilitychange', maybeSync);
+    return () => {
+      window.removeEventListener('focus', maybeSync);
+      document.removeEventListener('visibilitychange', maybeSync);
+    };
+  }, [traktConfig.accessToken, syncTraktNow]);
+
+  useEffect(() => {
+    if (
+      traktConfig.accessToken &&
+      (appMode === 'movies' || appMode === 'series') &&
+      Date.now() - lastTraktSyncRef.current > 15_000
+    ) {
+      syncTraktNow(true);
+    }
+  }, [appMode, traktConfig.accessToken, syncTraktNow]);
+
+  useEffect(() => {
+    if (!selectedSeries || !traktConfig.clientId) {
+      setSelectedSeriesTraktId(null);
+      return;
+    }
+    const cached = getCachedTraktId('show', selectedSeries.name);
+    if (cached) {
+      setSelectedSeriesTraktId(cached);
+      return;
+    }
+    let cancelled = false;
+    void resolveTraktId('show', selectedSeries.name, traktConfig.clientId).then((id) => {
+      if (!cancelled) setSelectedSeriesTraktId(id);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedSeries, traktConfig.clientId]);
+
+  const handleVodScrobble = useCallback(
+    (action: 'start' | 'pause' | 'stop', progressPct: number) => {
+      if (!vodPlayback || !traktConfig.accessToken) return;
+      void scrobbleTrakt(traktConfig, action, vodPlayback, progressPct, updateTraktConfig).then(
+        (res) => {
+          setLastTraktScrobble(res.message);
+          if (res.ok && (action === 'stop' || action === 'pause')) {
+            window.setTimeout(() => {
+              syncTraktNow(true);
+            }, 1200);
+          }
+        },
+      );
+    },
+    [traktConfig, updateTraktConfig, vodPlayback, syncTraktNow],
+  );
 
   // ─── Setup Wizard & Reset de Fábrica ──────────────────────────────────────
   const handleCompleteSetup = useCallback(
@@ -942,6 +1134,8 @@ export const App: React.FC = () => {
     setRecentChannels([]);
     setVodHistory([]);
     setWatchedEpisodes({});
+    setTraktConfig({ clientId: '', clientSecret: '' });
+    setTraktSummary(null);
     setSelectedGroup('ALL');
     setAppMode('live');
     setViewMode('guide');
@@ -1797,6 +1991,7 @@ export const App: React.FC = () => {
             autoPlayNextEpisode={settings.autoPlayNextEpisode ?? true}
             onSelectEpisodeIndex={handleSelectVodEpisodeIndex}
             onSaveProgress={handleSaveVodProgress}
+            onScrobble={handleVodScrobble}
             onClose={stopVod}
           />
         ) : (
@@ -2160,6 +2355,12 @@ export const App: React.FC = () => {
                     const saved = vodHistory.find(
                       (h) => h.key === `movie-${vod.stream_id}` && !h.completed,
                     );
+                    const movieTraktId = getCachedTraktId('movie', vod.name);
+                    const traktPct =
+                      traktSummary?.inProgressMovies[normalizeMediaTitle(vod.name)] ??
+                      (movieTraktId !== undefined
+                        ? traktSummary?.inProgressMovieIds[movieTraktId]
+                        : undefined);
                     playVod({
                       url,
                       title: vod.name,
@@ -2170,6 +2371,10 @@ export const App: React.FC = () => {
                       year: vod.release_date || vod.year,
                       containerExtension: vod.container_extension,
                       initialTime: vodCategoryId === '__REWATCH__' ? 0 : saved?.currentTime,
+                      initialProgressPct:
+                        vodCategoryId === '__REWATCH__' || saved?.currentTime
+                          ? undefined
+                          : traktPct,
                     });
                   }}
                   isGridFocused={
@@ -2278,6 +2483,12 @@ export const App: React.FC = () => {
           source={activePlaylist}
           corsProxy={settings.corsProxy}
           watchedEpisodes={watchedEpisodes}
+          traktWatchedKeys={
+            traktSummary?.watchedEpisodesByShow[normalizeMediaTitle(selectedSeries.name)] ||
+            (selectedSeriesTraktId
+              ? traktSummary?.watchedEpisodesByShowId[selectedSeriesTraktId]
+              : undefined)
+          }
           onClose={() => setSelectedSeries(null)}
           onPlay={playVod}
         />
@@ -2338,6 +2549,17 @@ export const App: React.FC = () => {
           onClose={() => setActiveModal('none')}
           onFactoryReset={handleFactoryReset}
           onOpenFavoritesOrder={() => setActiveModal('favorites')}
+          traktConfig={traktConfig}
+          onUpdateTraktConfig={updateTraktConfig}
+          onSyncTraktNow={() => syncTraktNow(false)}
+          syncingTrakt={syncingTrakt}
+          traktSummaryText={
+            traktSummary
+              ? `Nuvem Trakt: ${traktSummary.watchedMovies.size} filme(s) concluído(s), ${Object.keys(traktSummary.inProgressMovies).length} em andamento • ${Object.keys(traktSummary.watchedEpisodesByShow).length} série(s) assistida(s), ${Object.keys(traktSummary.inProgressShows).length} em andamento${lastTraktScrobble ? ` | Último envio: ${lastTraktScrobble}` : ''}`
+              : lastTraktScrobble
+                ? `Último envio: ${lastTraktScrobble}`
+                : undefined
+          }
         />
       )}
       {activeModal === 'favorites' && (

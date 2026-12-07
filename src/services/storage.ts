@@ -1,4 +1,4 @@
-import { AppSettings, Channel, PlaylistSource, VodWatchEntry } from '../types/iptv';
+import { AppSettings, Channel, PlaylistSource, TraktConfig, VodWatchEntry } from '../types/iptv';
 
 const KEYS = {
   PLAYLISTS: 'pkplayer_webos_playlists_v1',
@@ -13,6 +13,7 @@ const KEYS = {
   SETUP_DONE: 'pkplayer_webos_setup_done_v1',
   VOD_HISTORY: 'pkplayer_webos_vod_history_v1',
   WATCHED_EPISODES: 'pkplayer_webos_watched_episodes_v1',
+  TRAKT_CONFIG: 'pkplayer_webos_trakt_v1',
 } as const;
 
 export const DEFAULT_DEMO_PLAYLIST: PlaylistSource = {
@@ -180,4 +181,12 @@ export function loadWatchedEpisodes(): Record<string, boolean> {
 
 export function saveWatchedEpisodes(map: Record<string, boolean>): void {
   safeWriteJson(KEYS.WATCHED_EPISODES, map);
+}
+
+export function loadTraktConfig(): TraktConfig {
+  return safeReadJson<TraktConfig>(KEYS.TRAKT_CONFIG, { clientId: '', clientSecret: '' });
+}
+
+export function saveTraktConfig(config: TraktConfig): void {
+  safeWriteJson(KEYS.TRAKT_CONFIG, config);
 }

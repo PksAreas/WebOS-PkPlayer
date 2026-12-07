@@ -21,6 +21,7 @@ interface SeriesDetailModalProps {
   source: PlaylistSource;
   corsProxy?: string;
   watchedEpisodes?: Record<string, boolean>;
+  traktWatchedKeys?: Set<string>;
   onClose: () => void;
   onPlay: (playback: VodPlaybackState) => void;
 }
@@ -42,6 +43,7 @@ export const SeriesDetailModal: React.FC<SeriesDetailModalProps> = ({
   source,
   corsProxy,
   watchedEpisodes = {},
+  traktWatchedKeys,
   onClose,
   onPlay,
 }) => {
@@ -337,7 +339,8 @@ export const SeriesDetailModal: React.FC<SeriesDetailModalProps> = ({
                         </div>
                       </div>
                       <div className="series-ep-right">
-                        {watchedEpisodes[String(ep.id)] && (
+                        {(watchedEpisodes[String(ep.id)] ||
+                          traktWatchedKeys?.has(`S${selectedSeason}E${ep.episode_num}`)) && (
                           <span className="series-ep-watched-tag">Concluído</span>
                         )}
                         {dur && (

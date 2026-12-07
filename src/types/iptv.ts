@@ -161,6 +161,8 @@ export interface VodPlaybackState {
   containerExtension?: string;
   /** Tempo inicial para retomar reprodução em segundos */
   initialTime?: number;
+  /** Progresso percentual (0-100) vindo do Trakt caso não haja tempo local */
+  initialProgressPct?: number;
   seriesName?: string;
   seasonNumber?: number;
   episodes?: VodPlayEpisodeItem[];
@@ -182,4 +184,15 @@ export interface VodWatchEntry {
   seasonNumber?: number;
   episodeIndex?: number;
   updatedAt: number;
+}
+
+// ===================== TRAKT.TV =====================
+
+export interface TraktConfig {
+  clientId: string;
+  clientSecret: string;
+  accessToken?: string;
+  refreshToken?: string;
+  expiresAt?: number;
+  username?: string;
 }

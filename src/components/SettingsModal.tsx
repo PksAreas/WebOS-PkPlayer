@@ -1,6 +1,23 @@
-import React, { useState } from 'react';
-import { AlertTriangle, ArrowUpDown, Keyboard, RotateCcw, Settings, X } from 'lucide-react';
-import { AppSettings } from '../types/iptv';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowUpDown,
+  CheckCircle2,
+  Cloud,
+  Keyboard,
+  Loader2,
+  RefreshCw,
+  RotateCcw,
+  Settings,
+  Unlink,
+  X,
+} from 'lucide-react';
+import { AppSettings, TraktConfig } from '../types/iptv';
+import {
+  getTraktUsername,
+  pollTraktDeviceToken,
+  requestTraktDeviceCode,
+} from '../services/traktClient';
 
 interface SettingsModalProps {
   settings: AppSettings;
@@ -8,6 +25,11 @@ interface SettingsModalProps {
   onClose: () => void;
   onFactoryReset: () => void;
   onOpenFavoritesOrder?: () => void;
+  traktConfig: TraktConfig;
+  onUpdateTraktConfig: (next: TraktConfig) => void;
+  onSyncTraktNow: () => Promise<void>;
+  syncingTrakt?: boolean;
+  traktSummaryText?: string;
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
@@ -16,8 +38,102 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
   onFactoryReset,
   onOpenFavoritesOrder,
+  traktConfig,
+  onUpdateTraktConfig,
+  onSyncTraktNow,
+  syncingTrakt = false,
+  traktSummaryText,
 }) => {
   const [confirmReset, setConfirmReset] = useState(false);
+  const [traktCode, setTraktCode] = useState<{
+    userCode: string;
+    verificationUrl: string;
+    deviceCode: string;
+    interval: number;
+  } | null>(null);
+  const [traktError, setTraktError] = useState<string | null>(null);
+  const [requestingCode, setRequestingCode] = useState(false);
+  const pollTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (pollTimerRef.current) window.clearTimeout(pollTimerRef.current);
+    };
+  }, []);
+
+  // Faz polling automático enquanto aguarda o usuário digitar o código em trakt.tv/activate
+  useEffect(() => {
+    if (!traktCode) return;
+    let cancelled = false;
+
+    const tick = async () => {
+      try {
+        const res = await pollTraktDeviceToken(
+          traktConfig.clientId,
+          traktConfig.clientSecret,
+          traktCode.deviceCode,
+        );
+        if (cancelled) return;
+        if (res.status === 'authorized') {
+          const updated: TraktConfig = {
+            ...traktConfig,
+            accessToken: res.accessToken,
+            refreshToken: res.refreshToken,
+            expiresAt: res.expiresAt,
+          };
+          const username = await getTraktUsername(updated).catch(() => undefined);
+          if (!cancelled) {
+            onUpdateTraktConfig({ ...updated, username });
+            setTraktCode(null);
+            setTraktError(null);
+          }
+          return;
+        }
+        if (res.status === 'expired') {
+          setTraktCode(null);
+          setTraktError('Código expirado ou recusado. Gere um novo código.');
+          return;
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setTraktError(err instanceof Error ? err.message : 'Erro ao conectar Trakt.tv.');
+          setTraktCode(null);
+          return;
+        }
+      }
+      if (!cancelled) {
+        pollTimerRef.current = window.setTimeout(tick, Math.max(3, traktCode.interval) * 1000);
+      }
+    };
+
+    pollTimerRef.current = window.setTimeout(tick, Math.max(3, traktCode.interval) * 1000);
+    return () => {
+      cancelled = true;
+      if (pollTimerRef.current) window.clearTimeout(pollTimerRef.current);
+    };
+  }, [traktCode, traktConfig, onUpdateTraktConfig]);
+
+  const handleStartTraktPairing = async () => {
+    if (!traktConfig.clientId.trim()) {
+      setTraktError('Informe o Client ID do seu app no Trakt.tv.');
+      return;
+    }
+    setRequestingCode(true);
+    setTraktError(null);
+    try {
+      const codeData = await requestTraktDeviceCode(traktConfig.clientId);
+      setTraktCode({
+        userCode: codeData.user_code,
+        verificationUrl: codeData.verification_url,
+        deviceCode: codeData.device_code,
+        interval: codeData.interval,
+      });
+    } catch (err) {
+      setTraktError(err instanceof Error ? err.message : 'Falha ao gerar código Trakt.');
+    } finally {
+      setRequestingCode(false);
+    }
+  };
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-card modal-md" onClick={(e) => e.stopPropagation()}>
@@ -198,6 +314,117 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </button>
             </div>
           )}
+
+          {/* Seção Trakt.tv */}
+          <div className="trakt-settings-box">
+            <div className="trakt-box-header">
+              <div className="trakt-title-group">
+                <Cloud size={18} />
+                <div>
+                  <strong>Trakt.tv (Sincronização na Nuvem)</strong>
+                  <p>
+                    Sincroniza filmes e séries assistidos automaticamente entre aparelhos sem
+                    precisar abrir outro app.
+                  </p>
+                </div>
+              </div>
+              {traktConfig.accessToken && (
+                <span className="trakt-connected-pill">
+                  <CheckCircle2 size={14} />
+                  {traktConfig.username ? `@${traktConfig.username}` : 'Conectado'}
+                </span>
+              )}
+            </div>
+
+            {traktError && <div className="modal-alert is-error">{traktError}</div>}
+
+            {traktConfig.accessToken ? (
+              <>
+                {traktSummaryText && (
+                  <p className="trakt-code-status" style={{ marginBottom: 8 }}>
+                    {traktSummaryText}
+                  </p>
+                )}
+                <div className="trakt-connected-actions">
+                <button
+                  type="button"
+                  className="btn-primary btn-sm"
+                  disabled={syncingTrakt}
+                  onClick={onSyncTraktNow}
+                >
+                  <RefreshCw size={14} className={syncingTrakt ? 'spin-icon' : ''} />
+                  {syncingTrakt ? 'Sincronizando...' : 'Sincronizar Agora'}
+                </button>
+                <button
+                  type="button"
+                  className="btn-danger-outline"
+                  onClick={() =>
+                    onUpdateTraktConfig({
+                      clientId: traktConfig.clientId,
+                      clientSecret: traktConfig.clientSecret,
+                    })
+                  }
+                >
+                  <Unlink size={14} />
+                  Desconectar Trakt
+                </button>
+              </div>
+              </>
+            ) : traktCode ? (
+              <div className="trakt-code-box">
+                <span>
+                  No celular ou PC, acesse <b>{traktCode.verificationUrl}</b> e digite o código:
+                </span>
+                <strong className="trakt-user-code">{traktCode.userCode}</strong>
+                <div className="trakt-code-status">
+                  <Loader2 size={15} className="spin-icon" />
+                  <span>Aguardando autorização...</span>
+                  <button
+                    type="button"
+                    className="btn-secondary btn-sm"
+                    onClick={() => setTraktCode(null)}
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="trakt-form-grid">
+                <label>
+                  Client ID (trakt.tv/oauth/applications)
+                  <input
+                    type="text"
+                    placeholder="Cole seu Client ID do Trakt"
+                    value={traktConfig.clientId}
+                    onChange={(e) =>
+                      onUpdateTraktConfig({ ...traktConfig, clientId: e.target.value })
+                    }
+                  />
+                </label>
+                <label>
+                  Client Secret (opcional — deixe vazio para apps PKCE)
+                  <input
+                    type="password"
+                    placeholder="Opcional (vazio para apps novos com PKCE)"
+                    value={traktConfig.clientSecret}
+                    onChange={(e) =>
+                      onUpdateTraktConfig({ ...traktConfig, clientSecret: e.target.value })
+                    }
+                  />
+                </label>
+                <div className="trakt-pair-btn-row">
+                  <button
+                    type="button"
+                    className="btn-primary btn-sm"
+                    disabled={requestingCode}
+                    onClick={handleStartTraktPairing}
+                  >
+                    {requestingCode ? 'Gerando...' : 'Gerar Código de Ativação'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="remote-legend">

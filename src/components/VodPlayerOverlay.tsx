@@ -32,6 +32,7 @@ interface VodPlayerOverlayProps {
     completed: boolean,
     episodeCompleted?: boolean,
   ) => void;
+  onScrobble?: (action: 'start' | 'pause' | 'stop', progressPct: number) => void;
   onClose: () => void;
 }
 
@@ -61,6 +62,7 @@ export const VodPlayerOverlay: React.FC<VodPlayerOverlayProps> = ({
   autoPlayNextEpisode = true,
   onSelectEpisodeIndex,
   onSaveProgress,
+  onScrobble,
   onClose,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -172,8 +174,14 @@ export const VodPlayerOverlay: React.FC<VodPlayerOverlayProps> = ({
 
   const handleClosePlayer = useCallback(() => {
     emitProgress(true);
+    const video = videoRef.current;
+    if (video && onScrobble) {
+      const d = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : duration;
+      const pct = d > 0 ? (video.currentTime / d) * 100 : 0;
+      onScrobble('stop', pct);
+    }
     onClose();
-  }, [emitProgress, onClose]);
+  }, [duration, emitProgress, onClose, onScrobble]);
   useEffect(() => {
     if (!isPlaying || episodesDrawerOpen) {
       showOsd(true);
@@ -479,20 +487,35 @@ export const VodPlayerOverlay: React.FC<VodPlayerOverlayProps> = ({
         autoPlay
         controls={false}
         className="vod-player-video"
-        onPlay={() => setIsPlaying(true)}
+        onPlay={() => {
+          setIsPlaying(true);
+          const v = videoRef.current;
+          if (v && onScrobble) {
+            const d = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : duration;
+            const pct = d > 0 ? (v.currentTime / d) * 100 : 0;
+            onScrobble('start', pct);
+          }
+        }}
         onWaiting={() => setBuffering(true)}
         onCanPlay={() => setBuffering(false)}
         onLoadedMetadata={(e) => {
           const d = e.currentTarget.duration;
           if (Number.isFinite(d)) setDuration(d);
-          if (
-            !appliedInitialTimeRef.current &&
-            playback.initialTime &&
-            playback.initialTime > 5 &&
-            (!Number.isFinite(d) || playback.initialTime < d - 10)
-          ) {
-            e.currentTarget.currentTime = playback.initialTime;
-            setCurrentTime(playback.initialTime);
+          if (!appliedInitialTimeRef.current) {
+            const targetTime =
+              playback.initialTime && playback.initialTime > 5
+                ? playback.initialTime
+                : playback.initialProgressPct &&
+                    playback.initialProgressPct > 1 &&
+                    playback.initialProgressPct < 95 &&
+                    Number.isFinite(d) &&
+                    d > 0
+                  ? (playback.initialProgressPct / 100) * d
+                  : 0;
+            if (targetTime > 5 && (!Number.isFinite(d) || targetTime < d - 10)) {
+              e.currentTarget.currentTime = targetTime;
+              setCurrentTime(targetTime);
+            }
           }
           appliedInitialTimeRef.current = true;
           setBuffering(false);
@@ -507,8 +530,15 @@ export const VodPlayerOverlay: React.FC<VodPlayerOverlayProps> = ({
         onPause={() => {
           setIsPlaying(false);
           emitProgress(true);
+          const v = videoRef.current;
+          if (v && onScrobble) {
+            const d = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : duration;
+            const pct = d > 0 ? (v.currentTime / d) * 100 : 0;
+            onScrobble('pause', pct);
+          }
         }}
         onEnded={() => {
+          onScrobble?.('stop', 100);
           if (hasNextEp && autoPlayNextEpisode) {
             emitProgress(true, false);
             setNextEpFocusBtn('play');
