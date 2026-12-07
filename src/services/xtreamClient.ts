@@ -200,7 +200,7 @@ export async function loadVodStreams(
   const url = categoryId
     ? `${apiBase}&action=get_vod_streams&category_id=${categoryId}`
     : `${apiBase}&action=get_vod_streams`;
-  return fetchJson<VodStream[]>(url, corsProxy).catch(() => []);
+  return fetchJson<VodStream[]>(url, corsProxy, categoryId ? 20000 : 45000).catch(() => []);
 }
 
 /**
@@ -243,7 +243,7 @@ export async function loadSeries(
   const url = categoryId
     ? `${apiBase}&action=get_series&category_id=${categoryId}`
     : `${apiBase}&action=get_series`;
-  return fetchJson<Series[]>(url, corsProxy).catch(() => []);
+  return fetchJson<Series[]>(url, corsProxy, categoryId ? 20000 : 45000).catch(() => []);
 }
 
 /**

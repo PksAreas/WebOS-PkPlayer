@@ -450,12 +450,38 @@ export const App: React.FC = () => {
       if (requestedCatId === '__CONTINUE__' || requestedCatId === '__REWATCH__') {
         setVodCategoryId(requestedCatId);
         setVodError(null);
-        if (traktConfig.accessToken && !vodCacheRef.current['__ALL__']) {
+        if (traktConfig.accessToken && !vodCacheRef.current['__ALL__']?.length) {
           setVodLoading(true);
           try {
-            const allMovies = await loadVodStreams(source, settings.corsProxy);
-            vodCacheRef.current['__ALL__'] = allMovies;
-            setVodCacheTick((t) => t + 1);
+            let allMovies = await loadVodStreams(source, settings.corsProxy);
+            if (allMovies.length === 0) {
+              const cats =
+                vodCategories.length > 0
+                  ? vodCategories
+                  : await loadVodCategories(source, settings.corsProxy);
+              if (cats.length > 0 && vodCategories.length === 0) setVodCategories(cats);
+              const collected: VodStream[] = [];
+              for (let i = 0; i < cats.length; i += 5) {
+                const batch = cats.slice(i, i + 5);
+                const results = await Promise.all(
+                  batch.map(async (c) => {
+                    if (vodCacheRef.current[c.category_id]?.length) {
+                      return vodCacheRef.current[c.category_id];
+                    }
+                    const res = await loadVodStreams(source, settings.corsProxy, c.category_id);
+                    if (res.length > 0) vodCacheRef.current[c.category_id] = res;
+                    return res;
+                  }),
+                );
+                collected.push(...results.flat());
+                setVodCacheTick((t) => t + 1);
+              }
+              allMovies = collected;
+            }
+            if (allMovies.length > 0) {
+              vodCacheRef.current['__ALL__'] = allMovies;
+              setVodCacheTick((t) => t + 1);
+            }
           } finally {
             setVodLoading(false);
           }
@@ -500,7 +526,7 @@ export const App: React.FC = () => {
         setVodLoading(false);
       }
     },
-    [settings.corsProxy, vodCategories, vodCategoryId],
+    [settings.corsProxy, vodCategories, vodCategoryId, traktConfig.accessToken],
   );
 
   // ─── Carregar Séries sob demanda por categoria ────────────────────────────
@@ -514,12 +540,38 @@ export const App: React.FC = () => {
       if (requestedCatId === '__CONTINUE__' || requestedCatId === '__REWATCH__') {
         setSeriesCategoryId(requestedCatId);
         setSeriesError(null);
-        if (traktConfig.accessToken && !seriesCacheRef.current['__ALL__']) {
+        if (traktConfig.accessToken && !seriesCacheRef.current['__ALL__']?.length) {
           setSeriesLoading(true);
           try {
-            const allShows = await loadSeries(source, settings.corsProxy);
-            seriesCacheRef.current['__ALL__'] = allShows;
-            setSeriesCacheTick((t) => t + 1);
+            let allShows = await loadSeries(source, settings.corsProxy);
+            if (allShows.length === 0) {
+              const cats =
+                seriesCategories.length > 0
+                  ? seriesCategories
+                  : await loadSeriesCategories(source, settings.corsProxy);
+              if (cats.length > 0 && seriesCategories.length === 0) setSeriesCategories(cats);
+              const collected: Series[] = [];
+              for (let i = 0; i < cats.length; i += 5) {
+                const batch = cats.slice(i, i + 5);
+                const results = await Promise.all(
+                  batch.map(async (c) => {
+                    if (seriesCacheRef.current[c.category_id]?.length) {
+                      return seriesCacheRef.current[c.category_id];
+                    }
+                    const res = await loadSeries(source, settings.corsProxy, c.category_id);
+                    if (res.length > 0) seriesCacheRef.current[c.category_id] = res;
+                    return res;
+                  }),
+                );
+                collected.push(...results.flat());
+                setSeriesCacheTick((t) => t + 1);
+              }
+              allShows = collected;
+            }
+            if (allShows.length > 0) {
+              seriesCacheRef.current['__ALL__'] = allShows;
+              setSeriesCacheTick((t) => t + 1);
+            }
           } finally {
             setSeriesLoading(false);
           }
@@ -564,7 +616,7 @@ export const App: React.FC = () => {
         setSeriesLoading(false);
       }
     },
-    [settings.corsProxy, seriesCategories, seriesCategoryId],
+    [settings.corsProxy, seriesCategories, seriesCategoryId, traktConfig.accessToken],
   );
 
   // Disparar carregamento ao trocar de modo
@@ -956,8 +1008,9 @@ export const App: React.FC = () => {
 
       const seenIds = new Set(localList.map((m) => m.stream_id));
       const seenTitles = new Set(localList.map((m) => normalizeMediaTitle(m.name)));
-      const pool =
-        vodCacheRef.current['__ALL__'] || Object.values(vodCacheRef.current).flat();
+      const pool = vodCacheRef.current['__ALL__']?.length
+        ? vodCacheRef.current['__ALL__']
+        : Object.values(vodCacheRef.current).flat();
       const bestByTitle = new Map<string, VodStream>();
       for (const m of pool) {
         if (seenIds.has(m.stream_id)) continue;
@@ -997,8 +1050,9 @@ export const App: React.FC = () => {
 
       const seenIds = new Set(localList.map((s) => s.series_id));
       const seenTitles = new Set(localList.map((s) => normalizeMediaTitle(s.name)));
-      const pool =
-        seriesCacheRef.current['__ALL__'] || Object.values(seriesCacheRef.current).flat();
+      const pool = seriesCacheRef.current['__ALL__']?.length
+        ? seriesCacheRef.current['__ALL__']
+        : Object.values(seriesCacheRef.current).flat();
       const bestByTitle = new Map<string, Series>();
       for (const s of pool) {
         if (seenIds.has(s.series_id)) continue;
