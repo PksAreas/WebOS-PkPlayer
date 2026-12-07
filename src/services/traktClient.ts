@@ -112,7 +112,8 @@ export function normalizeMediaTitle(raw: string): string {
     .replace(/\[[^\]]*\]/g, ' ')
     .replace(/\((?:19|20)\d{2}\)/g, ' ')
     .replace(/\b(4K|FHD|HD|SD|DUB|DUBLADO|LEG|LEGENDADO|DUAL|NACIONAL)\b/gi, ' ')
-    .replace(/[:\-–—_]+/g, ' ')
+    .replace(/['’]/g, '')
+    .replace(/[^a-zA-Z0-9\s]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .toLowerCase();
