@@ -2543,6 +2543,12 @@ export const App: React.FC = () => {
               ? traktSummary?.watchedEpisodesByShowId[selectedSeriesTraktId]
               : undefined)
           }
+          traktInProgressEpisode={
+            traktSummary?.inProgressShows[normalizeMediaTitle(selectedSeries.name)] ||
+            (selectedSeriesTraktId
+              ? traktSummary?.inProgressShowIds[selectedSeriesTraktId]
+              : undefined)
+          }
           onClose={() => setSelectedSeries(null)}
           onPlay={playVod}
         />

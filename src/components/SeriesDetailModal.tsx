@@ -22,6 +22,7 @@ interface SeriesDetailModalProps {
   corsProxy?: string;
   watchedEpisodes?: Record<string, boolean>;
   traktWatchedKeys?: Set<string>;
+  traktInProgressEpisode?: { season: number; episode: number; progress: number };
   onClose: () => void;
   onPlay: (playback: VodPlaybackState) => void;
 }
@@ -44,6 +45,7 @@ export const SeriesDetailModal: React.FC<SeriesDetailModalProps> = ({
   corsProxy,
   watchedEpisodes = {},
   traktWatchedKeys,
+  traktInProgressEpisode,
   onClose,
   onPlay,
 }) => {
@@ -117,6 +119,10 @@ export const SeriesDetailModal: React.FC<SeriesDetailModalProps> = ({
         durationSecs: item.info?.duration_secs ?? item.duration_secs,
       }));
       const chosen = episodeItems[index];
+      const matchInProgress =
+        traktInProgressEpisode &&
+        Number(traktInProgressEpisode.season) === Number(selectedSeason) &&
+        Number(traktInProgressEpisode.episode) === Number(chosen.episodeNum);
       onPlay({
         url: chosen.url,
         title: `${series.name} — T${selectedSeason} E${chosen.episodeNum}${
@@ -131,6 +137,7 @@ export const SeriesDetailModal: React.FC<SeriesDetailModalProps> = ({
         seasonNumber: selectedSeason,
         episodes: episodeItems,
         currentEpisodeIndex: index,
+        initialProgressPct: matchInProgress ? traktInProgressEpisode.progress : undefined,
       });
     },
     [episodes, onPlay, selectedSeason, series.cover, series.name, series.rating, series.release_date, series.series_id, source],
@@ -339,10 +346,28 @@ export const SeriesDetailModal: React.FC<SeriesDetailModalProps> = ({
                         </div>
                       </div>
                       <div className="series-ep-right">
-                        {(watchedEpisodes[String(ep.id)] ||
-                          traktWatchedKeys?.has(`S${selectedSeason}E${ep.episode_num}`)) && (
-                          <span className="series-ep-watched-tag">Concluído</span>
-                        )}
+                        {(() => {
+                          const epKey = `S${Number(selectedSeason)}E${Number(ep.episode_num)}`;
+                          const isWatched =
+                            Boolean(watchedEpisodes[String(ep.id)]) ||
+                            Boolean(traktWatchedKeys?.has(epKey));
+                          const isInProgress =
+                            !isWatched &&
+                            traktInProgressEpisode &&
+                            Number(traktInProgressEpisode.season) === Number(selectedSeason) &&
+                            Number(traktInProgressEpisode.episode) === Number(ep.episode_num);
+                          if (isWatched) {
+                            return <span className="series-ep-watched-tag">Concluído</span>;
+                          }
+                          if (isInProgress) {
+                            return (
+                              <span className="series-ep-watched-tag">
+                                Em andamento ({Math.round(traktInProgressEpisode.progress)}%)
+                              </span>
+                            );
+                          }
+                          return null;
+                        })()}
                         {dur && (
                           <span className="series-ep-dur">
                             <Clock size={11} />
