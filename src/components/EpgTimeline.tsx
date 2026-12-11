@@ -117,7 +117,7 @@ export const EpgTimeline: React.FC<EpgTimelineProps> = ({
     if (activeRowRef.current) {
       activeRowRef.current.scrollIntoView({
         block: 'nearest',
-        behavior: 'smooth',
+        behavior: 'auto',
       });
     }
   }, [selectedChannelId]);
@@ -129,7 +129,7 @@ export const EpgTimeline: React.FC<EpgTimelineProps> = ({
 
     if (focusedColumn !== 'epg') {
       if (container.scrollLeft > 0) {
-        container.scrollTo({ left: 0, behavior: 'smooth' });
+        container.scrollTo({ left: 0, behavior: 'auto' });
       }
       return;
     }
@@ -142,11 +142,11 @@ export const EpgTimeline: React.FC<EpgTimelineProps> = ({
     const visibleTrackWidth = Math.max(200, container.clientWidth - CHANNEL_COL_WIDTH);
 
     if (progLeft < container.scrollLeft) {
-      container.scrollTo({ left: Math.max(0, progLeft - 24), behavior: 'smooth' });
+      container.scrollTo({ left: Math.max(0, progLeft - 24), behavior: 'auto' });
     } else if (progLeft + progWidth > container.scrollLeft + visibleTrackWidth) {
       container.scrollTo({
         left: Math.max(0, progLeft + progWidth - visibleTrackWidth + 24),
-        behavior: 'smooth',
+        behavior: 'auto',
       });
     }
   }, [focusedColumn, focusedProgramIndex, selectedChannelId]);

@@ -27,13 +27,13 @@ interface VodBrowserProps {
 
 // ─── Poster de item ──────────────────────────────────────────────────────────
 
-const VodPoster: React.FC<{
+const VodPoster = React.memo<{
   item: VodStream | Series;
   mode: AppMode;
   isFocused: boolean;
-  onClick: () => void;
+  onSelect: (item: VodStream | Series) => void;
   itemRef?: React.Ref<HTMLButtonElement>;
-}> = ({ item, mode, isFocused, onClick, itemRef }) => {
+}>(({ item, mode, isFocused, onSelect, itemRef }) => {
   const isMovie = mode === 'movies';
   const title = item.name;
   const cover = isMovie
@@ -60,7 +60,7 @@ const VodPoster: React.FC<{
       ref={itemRef}
       type="button"
       className={`vod-poster-btn ${isFocused ? 'is-focused' : ''}`}
-      onClick={onClick}
+      onClick={() => onSelect(item)}
       tabIndex={isFocused ? 0 : -1}
     >
       <div className="vod-poster-img-wrap">
@@ -71,6 +71,7 @@ const VodPoster: React.FC<{
             className="vod-poster-img"
             onError={() => setImgError(true)}
             loading="lazy"
+            decoding="async"
           />
         ) : (
           <div className="vod-poster-placeholder">
@@ -91,7 +92,7 @@ const VodPoster: React.FC<{
       </div>
     </button>
   );
-};
+});
 
 // ─── Componente principal ────────────────────────────────────────────────────
 
@@ -142,7 +143,7 @@ export const VodBrowser: React.FC<VodBrowserProps> = ({
   // Auto-scroll do grid ao mover foco
   useEffect(() => {
     if (isGridFocused && focusedItemRef.current) {
-      focusedItemRef.current.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      focusedItemRef.current.scrollIntoView({ block: 'nearest', behavior: 'auto' });
       focusedItemRef.current.focus();
     }
   }, [focusedIndex, isGridFocused]);
@@ -236,7 +237,7 @@ export const VodBrowser: React.FC<VodBrowserProps> = ({
                     item={item}
                     mode={mode}
                     isFocused={isFocused}
-                    onClick={() => onSelectItem(item)}
+                    onSelect={onSelectItem}
                     itemRef={isFocused ? focusedItemRef : undefined}
                   />
                 );

@@ -6,7 +6,7 @@ interface ChannelLogoProps {
   size?: 'sm' | 'md' | 'lg';
 }
 
-export const ChannelLogo: React.FC<ChannelLogoProps> = ({ name, logo, size = 'md' }) => {
+export const ChannelLogo: React.FC<ChannelLogoProps> = React.memo(({ name, logo, size = 'md' }) => {
   const [failed, setFailed] = useState(false);
 
   const initials = name
@@ -23,6 +23,7 @@ export const ChannelLogo: React.FC<ChannelLogoProps> = ({ name, logo, size = 'md
           src={logo}
           alt={name}
           loading="lazy"
+          decoding="async"
           onError={() => setFailed(true)}
         />
       </div>
@@ -34,4 +35,4 @@ export const ChannelLogo: React.FC<ChannelLogoProps> = ({ name, logo, size = 'md
       <span>{initials || 'TV'}</span>
     </div>
   );
-};
+});

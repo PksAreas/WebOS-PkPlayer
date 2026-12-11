@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+﻿import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpDown,
   Clock,
@@ -43,6 +43,7 @@ import {
   loadFavorites,
   loadLastChannel,
   loadLastChannelId,
+  loadLastGroup,
   loadPlaylists,
   loadRecentChannels,
   loadRecents,
@@ -55,6 +56,7 @@ import {
   saveFavoriteChannels,
   saveFavorites,
   saveLastChannel,
+  saveLastGroup,
   savePlaylists,
   saveRecentChannels,
   saveRecents,
@@ -120,7 +122,7 @@ interface PreviewBoxRect {
 }
 
 export const App: React.FC = () => {
-  // ─── Persistência ──────────────────────────────────────────────────────────
+  // â”€â”€â”€ PersistÃªncia â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const [playlists, setPlaylists] = useState<PlaylistSource[]>(() => loadPlaylists());
   const [activePlaylistId, setActivePlaylistId] = useState<string>(() =>
     loadActivePlaylistId(loadPlaylists()),
@@ -138,7 +140,7 @@ export const App: React.FC = () => {
     loadRecentChannels(),
   );
 
-  // ─── IPTV Live ─────────────────────────────────────────────────────────────
+  // â”€â”€â”€ IPTV Live â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const [channels, setChannels] = useState<Channel[]>([]);
   const [liveCategories, setLiveCategories] = useState<XtreamLiveCategory[]>([]);
   const liveCacheRef = useRef<Record<string, Channel[]>>({});
@@ -149,15 +151,15 @@ export const App: React.FC = () => {
   const [pendingDeepLink, setPendingDeepLink] = useState<WebOSDeepLinkParams | null>(() =>
     getInitialWebOSLaunchParams(),
   );
-  const [loadingStage, setLoadingStage] = useState('Conectando à lista...');
+  const [loadingStage, setLoadingStage] = useState('Conectando Ã  lista...');
   const [loadingSourceName, setLoadingSourceName] = useState('');
   const [playlistError, setPlaylistError] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
-  // ─── Modo principal: live / movies / series ────────────────────────────────
+  // â”€â”€â”€ Modo principal: live / movies / series â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const [appMode, setAppMode] = useState<AppMode>('live');
 
-  // ─── VOD estado ────────────────────────────────────────────────────────────
+  // â”€â”€â”€ VOD estado â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const [vodCategories, setVodCategories] = useState<VodCategory[]>([]);
   const [vodItems, setVodItems] = useState<VodStream[]>([]);
   const [vodLoading, setVodLoading] = useState(false);
@@ -166,7 +168,7 @@ export const App: React.FC = () => {
   const [vodFocusedIdx, setVodFocusedIdx] = useState(0);
   const vodCacheRef = useRef<Record<string, VodStream[]>>({});
 
-  // ─── Séries estado ─────────────────────────────────────────────────────────
+  // â”€â”€â”€ SÃ©ries estado â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const [seriesCategories, setSeriesCategories] = useState<VodCategory[]>([]);
   const [seriesItems, setSeriesItems] = useState<Series[]>([]);
   const [seriesLoading, setSeriesLoading] = useState(false);
@@ -176,7 +178,7 @@ export const App: React.FC = () => {
   const [selectedSeries, setSelectedSeries] = useState<Series | null>(null);
   const seriesCacheRef = useRef<Record<string, Series[]>>({});
 
-  // VOD player (filmes e episódios de séries reproduzidos em tela cheia)
+  // VOD player (filmes e episÃ³dios de sÃ©ries reproduzidos em tela cheia)
   const [vodPlayback, setVodPlayback] = useState<VodPlaybackState | null>(null);
   const [vodHistory, setVodHistory] = useState<VodWatchEntry[]>(() => loadVodHistory());
   const [watchedEpisodes, setWatchedEpisodes] = useState<Record<string, boolean>>(() =>
@@ -191,8 +193,8 @@ export const App: React.FC = () => {
   const [selectedSeriesTraktId, setSelectedSeriesTraktId] = useState<number | null>(null);
   const lastTraktSyncRef = useRef<number>(0);
 
-  // ─── Live TV: navegação ────────────────────────────────────────────────────
-  const [selectedGroup, setSelectedGroup] = useState<string>('ALL');
+  // â”€â”€â”€ Live TV: navegaÃ§Ã£o â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  const [selectedGroup, setSelectedGroup] = useState<string>(() => loadLastGroup() || 'ALL');
   const [selectedChannelId, setSelectedChannelId] = useState<string | null>(null);
   const [playingChannelId, setPlayingChannelId] = useState<string | null>(null);
   const [focusedColumn, setFocusedColumn] = useState<FocusColumn>('channels');
@@ -200,7 +202,7 @@ export const App: React.FC = () => {
   const [focusedProgramIndex, setFocusedProgramIndex] = useState<number>(0);
   const [inspectedProgram, setInspectedProgram] = useState<EpgProgram | null>(null);
 
-  // ─── UI ────────────────────────────────────────────────────────────────────
+  // â”€â”€â”€ UI â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const [viewMode, setViewMode] = useState<'guide' | 'fullscreen' | 'epg_overlay'>('guide');
   const [osdVisible, setOsdVisible] = useState(true);
   const [osdActionIndex, setOsdActionIndex] = useState(0);
@@ -224,7 +226,7 @@ export const App: React.FC = () => {
   const groupsScrollRef = useRef<HTMLDivElement | null>(null);
   const selectedGroupRef = useRef<HTMLButtonElement | null>(null);
 
-  // ─── Derivados ─────────────────────────────────────────────────────────────
+  // â”€â”€â”€ Derivados â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const activePlaylist = useMemo(
     () => playlists.find((p) => p.id === activePlaylistId) || playlists[0],
     [playlists, activePlaylistId],
@@ -232,7 +234,7 @@ export const App: React.FC = () => {
 
   const favoritesSet = useMemo(() => new Set(favorites), [favorites]);
 
-  // ─── Toast ────────────────────────────────────────────────────────────────
+  // â”€â”€â”€ Toast â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
   }, []);
@@ -243,21 +245,27 @@ export const App: React.FC = () => {
     return () => window.clearTimeout(t);
   }, [toastMsg]);
 
-  // ─── Auto-scroll grupos (Live, Filmes e Séries) ──────────────────────────
+  useEffect(() => {
+    if (!loadingPlaylist && channels.length > 0) {
+      saveLastGroup(selectedGroup);
+    }
+  }, [selectedGroup, loadingPlaylist, channels.length]);
+
+  // â”€â”€â”€ Auto-scroll grupos (Live, Filmes e SÃ©ries) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   useEffect(() => {
     if (focusedColumn === 'groups' && selectedGroupRef.current) {
-      selectedGroupRef.current.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      selectedGroupRef.current.scrollIntoView({ block: 'nearest', behavior: 'auto' });
     }
   }, [selectedGroup, vodCategoryId, seriesCategoryId, appMode, focusedColumn]);
 
-  // ─── Clock 15s ────────────────────────────────────────────────────────────
+  // â”€â”€â”€ Clock 15s â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   useEffect(() => {
     notifyWebOSReady();
     const timer = window.setInterval(() => setNowMs(Date.now()), 15_000);
     return () => window.clearInterval(timer);
   }, []);
 
-  // ─── Preview rect ────────────────────────────────────────────────────────
+  // â”€â”€â”€ Preview rect â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   useEffect(() => {
     if (viewMode !== 'guide' || appMode !== 'live') return;
     const el = previewAnchorRef.current;
@@ -276,7 +284,7 @@ export const App: React.FC = () => {
     };
   }, [viewMode, channels.length, appMode]);
 
-  // ─── OSD timer ────────────────────────────────────────────────────────────
+  // â”€â”€â”€ OSD timer â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const refreshOsdTimer = useCallback(() => {
     setOsdVisible(true);
     if (osdTimerRef.current) window.clearTimeout(osdTimerRef.current);
@@ -290,7 +298,7 @@ export const App: React.FC = () => {
     };
   }, [viewMode, refreshOsdTimer]);
 
-  // ─── Foco automático em modal ─────────────────────────────────────────────
+  // â”€â”€â”€ Foco automÃ¡tico em modal â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   useEffect(() => {
     if (activeModal === 'none' || activeModal === 'search' || activeModal === 'favorites') return;
     const t = window.setTimeout(() => {
@@ -304,7 +312,7 @@ export const App: React.FC = () => {
     return () => window.clearTimeout(t);
   }, [activeModal]);
 
-  // ─── Carregar lista Live ───────────────────────────────────────────────────
+  // â”€â”€â”€ Carregar lista Live â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const loadSource = useCallback(
     async (source: PlaylistSource) => {
       setLoadingPlaylist(true);
@@ -319,17 +327,35 @@ export const App: React.FC = () => {
 
         const lastObj = settings.autoPlayLastChannel ? loadLastChannel() : null;
         const lastId = loadLastChannelId();
+        const savedGroup = loadLastGroup();
 
         if (res.liveCategories && res.liveCategories.length > 0 && res.initialGroupName) {
           setLiveCategories(res.liveCategories);
           liveCacheRef.current[res.initialGroupName] = res.channels;
+          const savedGroupValid =
+            savedGroup === 'FAV' ||
+            savedGroup === 'RECENT' ||
+            savedGroup === 'ALL' ||
+            (savedGroup !== null &&
+              res.liveCategories.some((c) => c.category_name === savedGroup));
           const lastCatExists =
             lastObj &&
             res.liveCategories.some((c) => c.category_name === lastObj.group);
-          setSelectedGroup(lastCatExists && lastObj ? lastObj.group : res.initialGroupName);
+          setSelectedGroup(
+            savedGroupValid && savedGroup
+              ? savedGroup
+              : lastCatExists && lastObj
+                ? lastObj.group
+                : res.initialGroupName,
+          );
         } else {
           setLiveCategories([]);
-          setSelectedGroup('ALL');
+          const savedGroupValid =
+            savedGroup === 'FAV' ||
+            savedGroup === 'RECENT' ||
+            savedGroup === 'ALL' ||
+            (savedGroup !== null && res.channels.some((c) => c.group === savedGroup));
+          setSelectedGroup(savedGroupValid && savedGroup ? savedGroup : 'ALL');
         }
 
         setPlaylists((prev) => {
@@ -401,11 +427,53 @@ export const App: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activePlaylistId]);
 
-  // ─── Carregar VOD (filmes) sob demanda por categoria ───────────────────────
+  const ensureAllMovies = useCallback(
+    async (source: PlaylistSource) => {
+      if (source.type !== 'xtream') return;
+      if (vodCacheRef.current['__ALL__']?.length) return;
+      setVodLoading(true);
+      try {
+        let allMovies = await loadVodStreams(source, settings.corsProxy);
+        if (allMovies.length === 0) {
+          const cats =
+            vodCategories.length > 0
+              ? vodCategories
+              : await loadVodCategories(source, settings.corsProxy);
+          if (cats.length > 0 && vodCategories.length === 0) setVodCategories(cats);
+          const collected: VodStream[] = [];
+          for (let i = 0; i < cats.length; i += 5) {
+            const batch = cats.slice(i, i + 5);
+            const results = await Promise.all(
+              batch.map(async (c) => {
+                if (vodCacheRef.current[c.category_id]?.length) {
+                  return vodCacheRef.current[c.category_id];
+                }
+                const res = await loadVodStreams(source, settings.corsProxy, c.category_id);
+                if (res.length > 0) vodCacheRef.current[c.category_id] = res;
+                return res;
+              }),
+            );
+            collected.push(...results.flat());
+            setVodCacheTick((t) => t + 1);
+          }
+          allMovies = collected;
+        }
+        if (allMovies.length > 0) {
+          vodCacheRef.current['__ALL__'] = allMovies;
+          setVodCacheTick((t) => t + 1);
+        }
+      } finally {
+        setVodLoading(false);
+      }
+    },
+    [settings.corsProxy, vodCategories],
+  );
+
+  // â”€â”€â”€ Carregar VOD (filmes) sob demanda por categoria â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const loadVodData = useCallback(
     async (source: PlaylistSource, requestedCatId?: string, forceRefresh = false) => {
       if (source.type !== 'xtream') {
-        setVodError('VOD disponível apenas para listas Xtream Codes.');
+        setVodError('VOD disponÃ­vel apenas para listas Xtream Codes.');
         setVodItems([]);
         return;
       }
@@ -413,40 +481,7 @@ export const App: React.FC = () => {
         setVodCategoryId(requestedCatId);
         setVodError(null);
         if (traktConfig.accessToken && !vodCacheRef.current['__ALL__']?.length) {
-          setVodLoading(true);
-          try {
-            let allMovies = await loadVodStreams(source, settings.corsProxy);
-            if (allMovies.length === 0) {
-              const cats =
-                vodCategories.length > 0
-                  ? vodCategories
-                  : await loadVodCategories(source, settings.corsProxy);
-              if (cats.length > 0 && vodCategories.length === 0) setVodCategories(cats);
-              const collected: VodStream[] = [];
-              for (let i = 0; i < cats.length; i += 5) {
-                const batch = cats.slice(i, i + 5);
-                const results = await Promise.all(
-                  batch.map(async (c) => {
-                    if (vodCacheRef.current[c.category_id]?.length) {
-                      return vodCacheRef.current[c.category_id];
-                    }
-                    const res = await loadVodStreams(source, settings.corsProxy, c.category_id);
-                    if (res.length > 0) vodCacheRef.current[c.category_id] = res;
-                    return res;
-                  }),
-                );
-                collected.push(...results.flat());
-                setVodCacheTick((t) => t + 1);
-              }
-              allMovies = collected;
-            }
-            if (allMovies.length > 0) {
-              vodCacheRef.current['__ALL__'] = allMovies;
-              setVodCacheTick((t) => t + 1);
-            }
-          } finally {
-            setVodLoading(false);
-          }
+          await ensureAllMovies(source);
         } else {
           setVodLoading(false);
         }
@@ -482,20 +517,62 @@ export const App: React.FC = () => {
         vodCacheRef.current[targetCatId] = items;
         setVodItems(items);
       } catch {
-        setVodError('Erro ao carregar filmes. Verifique a conexão com o servidor.');
+        setVodError('Erro ao carregar filmes. Verifique a conexÃ£o com o servidor.');
         setVodItems([]);
       } finally {
         setVodLoading(false);
       }
     },
-    [settings.corsProxy, vodCategories, vodCategoryId, traktConfig.accessToken],
+    [settings.corsProxy, vodCategories, vodCategoryId, traktConfig.accessToken, ensureAllMovies],
   );
 
-  // ─── Carregar Séries sob demanda por categoria ────────────────────────────
+  const ensureAllSeries = useCallback(
+    async (source: PlaylistSource) => {
+      if (source.type !== 'xtream') return;
+      if (seriesCacheRef.current['__ALL__']?.length) return;
+      setSeriesLoading(true);
+      try {
+        let allShows = await loadSeries(source, settings.corsProxy);
+        if (allShows.length === 0) {
+          const cats =
+            seriesCategories.length > 0
+              ? seriesCategories
+              : await loadSeriesCategories(source, settings.corsProxy);
+          if (cats.length > 0 && seriesCategories.length === 0) setSeriesCategories(cats);
+          const collected: Series[] = [];
+          for (let i = 0; i < cats.length; i += 5) {
+            const batch = cats.slice(i, i + 5);
+            const results = await Promise.all(
+              batch.map(async (c) => {
+                if (seriesCacheRef.current[c.category_id]?.length) {
+                  return seriesCacheRef.current[c.category_id];
+                }
+                const res = await loadSeries(source, settings.corsProxy, c.category_id);
+                if (res.length > 0) seriesCacheRef.current[c.category_id] = res;
+                return res;
+              }),
+            );
+            collected.push(...results.flat());
+            setSeriesCacheTick((t) => t + 1);
+          }
+          allShows = collected;
+        }
+        if (allShows.length > 0) {
+          seriesCacheRef.current['__ALL__'] = allShows;
+          setSeriesCacheTick((t) => t + 1);
+        }
+      } finally {
+        setSeriesLoading(false);
+      }
+    },
+    [settings.corsProxy, seriesCategories],
+  );
+
+  // â”€â”€â”€ Carregar SÃ©ries sob demanda por categoria â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const loadSeriesData = useCallback(
     async (source: PlaylistSource, requestedCatId?: string, forceRefresh = false) => {
       if (source.type !== 'xtream') {
-        setSeriesError('Séries disponíveis apenas para listas Xtream Codes.');
+        setSeriesError('SÃ©ries disponÃ­veis apenas para listas Xtream Codes.');
         setSeriesItems([]);
         return;
       }
@@ -503,40 +580,7 @@ export const App: React.FC = () => {
         setSeriesCategoryId(requestedCatId);
         setSeriesError(null);
         if (traktConfig.accessToken && !seriesCacheRef.current['__ALL__']?.length) {
-          setSeriesLoading(true);
-          try {
-            let allShows = await loadSeries(source, settings.corsProxy);
-            if (allShows.length === 0) {
-              const cats =
-                seriesCategories.length > 0
-                  ? seriesCategories
-                  : await loadSeriesCategories(source, settings.corsProxy);
-              if (cats.length > 0 && seriesCategories.length === 0) setSeriesCategories(cats);
-              const collected: Series[] = [];
-              for (let i = 0; i < cats.length; i += 5) {
-                const batch = cats.slice(i, i + 5);
-                const results = await Promise.all(
-                  batch.map(async (c) => {
-                    if (seriesCacheRef.current[c.category_id]?.length) {
-                      return seriesCacheRef.current[c.category_id];
-                    }
-                    const res = await loadSeries(source, settings.corsProxy, c.category_id);
-                    if (res.length > 0) seriesCacheRef.current[c.category_id] = res;
-                    return res;
-                  }),
-                );
-                collected.push(...results.flat());
-                setSeriesCacheTick((t) => t + 1);
-              }
-              allShows = collected;
-            }
-            if (allShows.length > 0) {
-              seriesCacheRef.current['__ALL__'] = allShows;
-              setSeriesCacheTick((t) => t + 1);
-            }
-          } finally {
-            setSeriesLoading(false);
-          }
+          await ensureAllSeries(source);
         } else {
           setSeriesLoading(false);
         }
@@ -559,7 +603,7 @@ export const App: React.FC = () => {
 
         if (!targetCatId && cats.length === 0) {
           setSeriesItems([]);
-          setSeriesError('Nenhuma categoria de séries encontrada neste servidor.');
+          setSeriesError('Nenhuma categoria de sÃ©ries encontrada neste servidor.');
           return;
         }
 
@@ -572,7 +616,7 @@ export const App: React.FC = () => {
         seriesCacheRef.current[targetCatId] = items;
         setSeriesItems(items);
       } catch {
-        setSeriesError('Erro ao carregar séries. Verifique a conexão com o servidor.');
+        setSeriesError('Erro ao carregar sÃ©ries. Verifique a conexÃ£o com o servidor.');
         setSeriesItems([]);
       } finally {
         setSeriesLoading(false);
@@ -592,7 +636,7 @@ export const App: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [appMode]);
 
-  // ─── Carregamento sob demanda de categoria ao vivo (Xtream) ──────────────
+  // â”€â”€â”€ Carregamento sob demanda de categoria ao vivo (Xtream) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   useEffect(() => {
     if (
       !activePlaylist ||
@@ -655,7 +699,7 @@ export const App: React.FC = () => {
       .filter((ch): ch is Channel => Boolean(ch));
   }, [channels, favoriteChannels, favorites, favoritesSet]);
 
-  // ─── Live TV: grupos e canais ─────────────────────────────────────────────
+  // â”€â”€â”€ Live TV: grupos e canais â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const groups = useMemo<CategoryGroup[]>(() => {
     const favCount = favoriteChannelsOrdered.length;
     const recentCount = channels.filter((c) => recents.includes(c.id)).length;
@@ -792,7 +836,7 @@ export const App: React.FC = () => {
         });
         if (ch) {
           showToast(
-            exists ? `${ch.name} removido dos Favoritos.` : `${ch.name} salvo nos Favoritos. ⭐`,
+            exists ? `${ch.name} removido dos Favoritos.` : `${ch.name} salvo nos Favoritos. â­`,
           );
         }
         return next;
@@ -823,7 +867,7 @@ export const App: React.FC = () => {
     (name: string, content: string) => {
       const parsed = parseM3U(content);
       if (!parsed.channels.length) {
-        showToast('Nenhum canal válido encontrado no arquivo M3U.');
+        showToast('Nenhum canal vÃ¡lido encontrado no arquivo M3U.');
         return;
       }
       const localSource: PlaylistSource = {
@@ -855,7 +899,7 @@ export const App: React.FC = () => {
     [showToast],
   );
 
-  // ─── VOD player: reproduzir filme/episódio em tela cheia ──────────────────
+  // â”€â”€â”€ VOD player: reproduzir filme/episÃ³dio em tela cheia â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const playVod = useCallback((playback: VodPlaybackState) => {
     setSelectedSeries(null);
     setVodPlayback(playback);
@@ -869,7 +913,7 @@ export const App: React.FC = () => {
       return {
         ...prev,
         url: chosen.url,
-        title: `${prev.seriesName ?? ''} — T${prev.seasonNumber ?? 1} E${chosen.episodeNum}${
+        title: `${prev.seriesName ?? ''} â€” T${prev.seasonNumber ?? 1} E${chosen.episodeNum}${
           chosen.title ? `: ${chosen.title}` : ''
         }`,
         poster: chosen.poster ?? prev.poster,
@@ -931,7 +975,7 @@ export const App: React.FC = () => {
     [vodPlayback],
   );
 
-  // Categorias especiais "Continuar Assistindo" e "Ver Novamente" para Filmes e Séries
+  // Categorias especiais "Continuar Assistindo" e "Ver Novamente" para Filmes e SÃ©ries
   const vodDisplayCategories = useMemo<VodCategory[]>(
     () => [
       { category_id: '__CONTINUE__', category_name: 'Continuar Assistindo' },
@@ -1041,13 +1085,13 @@ export const App: React.FC = () => {
     return seriesItems;
   }, [seriesCategoryId, vodHistory, seriesItems, traktSummary, seriesCacheTick]);
 
-  // ─── Tecla BACK para sair do player VOD ───────────────────────────────────
+  // â”€â”€â”€ Tecla BACK para sair do player VOD â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const stopVod = useCallback(() => {
     setVodPlayback(null);
     setViewMode('guide');
   }, []);
 
-  // ─── Trakt.tv: sincronização e scrobble ─────────────────────────────────
+  // â”€â”€â”€ Trakt.tv: sincronizaÃ§Ã£o e scrobble â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const updateTraktConfig = useCallback((next: TraktConfig) => {
     setTraktConfig(next);
     saveTraktConfig(next);
@@ -1062,10 +1106,10 @@ export const App: React.FC = () => {
         const summary = await fetchTraktWatchedSummary(traktConfig, updateTraktConfig);
         if (summary) {
           setTraktSummary(summary);
-          if (!silent) showToast('Histórico sincronizado com o Trakt.tv!');
+          if (!silent) showToast('HistÃ³rico sincronizado com o Trakt.tv!');
         }
       } catch {
-        if (!silent) showToast('Não foi possível sincronizar com o Trakt.tv.');
+        if (!silent) showToast('NÃ£o foi possÃ­vel sincronizar com o Trakt.tv.');
       } finally {
         setSyncingTrakt(false);
       }
@@ -1142,7 +1186,7 @@ export const App: React.FC = () => {
     [traktConfig, updateTraktConfig, vodPlayback, syncTraktNow],
   );
 
-  // ─── Setup Wizard & Reset de Fábrica ──────────────────────────────────────
+  // â”€â”€â”€ Setup Wizard & Reset de FÃ¡brica â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const handleCompleteSetup = useCallback(
     (playlist: PlaylistSource | null) => {
       markSetupCompleted();
@@ -1195,10 +1239,10 @@ export const App: React.FC = () => {
     setViewMode('guide');
     setFocusedColumn('channels');
     setActiveModal('setup');
-    showToast('App restaurado para o padrão de fábrica.');
+    showToast('App restaurado para o padrÃ£o de fÃ¡brica.');
   }, [showToast]);
 
-  // ─── Deep-link webOS (webOSLaunch / webOSRelaunch / launchParams) ────────
+  // â”€â”€â”€ Deep-link webOS (webOSLaunch / webOSRelaunch / launchParams) â”€â”€â”€â”€â”€â”€â”€â”€
   useEffect(() => {
     return subscribeWebOSDeepLink((params) => {
       setPendingDeepLink(params);
@@ -1209,7 +1253,7 @@ export const App: React.FC = () => {
     if (!pendingDeepLink) return;
     if (activeModal === 'setup') return;
 
-    // Se o deep-link pedir uma playlist específica diferente da ativa, troca primeiro
+    // Se o deep-link pedir uma playlist especÃ­fica diferente da ativa, troca primeiro
     if (pendingDeepLink.playlistId && pendingDeepLink.playlistId !== activePlaylistId) {
       const targetPl = playlists.find((p) => p.id === pendingDeepLink.playlistId);
       if (targetPl) {
@@ -1260,12 +1304,12 @@ export const App: React.FC = () => {
 
       const openFullscreen = params.fullscreen !== false;
 
-      // 1) Reprodução direta por URL de stream
+      // 1) ReproduÃ§Ã£o direta por URL de stream
       if (params.streamUrl) {
         const directChannel: Channel = {
           id: params.channelId || `deeplink-${Date.now()}`,
           number: params.channelNumber || 0,
-          name: params.title || params.channelName || 'Transmissão Direta',
+          name: params.title || params.channelName || 'TransmissÃ£o Direta',
           url: params.streamUrl,
           logo: params.logo,
           group: params.group || 'Deep-Link',
@@ -1277,7 +1321,7 @@ export const App: React.FC = () => {
         return;
       }
 
-      // 2) Retomar último canal assistido
+      // 2) Retomar Ãºltimo canal assistido
       if (params.action === 'last') {
         setAppMode('live');
         const target =
@@ -1302,7 +1346,7 @@ export const App: React.FC = () => {
         return;
       }
 
-      // 3) Troca direta de modo (Filmes / Séries) quando não há alvo de canal ao vivo
+      // 3) Troca direta de modo (Filmes / SÃ©ries) quando nÃ£o hÃ¡ alvo de canal ao vivo
       const hasChannelQuery = Boolean(
         params.channelId || params.channelNumber || params.channelName,
       );
@@ -1313,7 +1357,7 @@ export const App: React.FC = () => {
         return;
       }
 
-      // 4) Busca de canal específico ou grupo em TV ao Vivo
+      // 4) Busca de canal especÃ­fico ou grupo em TV ao Vivo
       setAppMode('live');
 
       const seen = new Set<string>();
@@ -1415,7 +1459,7 @@ export const App: React.FC = () => {
       }
 
       if (hasChannelQuery) {
-        showToast('Canal do deep-link não encontrado na lista ativa.');
+        showToast('Canal do deep-link nÃ£o encontrado na lista ativa.');
       }
     };
 
@@ -1444,7 +1488,7 @@ export const App: React.FC = () => {
     tuneChannel,
   ]);
 
-  // ─── Toolbar oculta retrátil (canto esquerdo) ─────────────────────────────
+  // â”€â”€â”€ Toolbar oculta retrÃ¡til (canto esquerdo) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const openToolbar = useCallback(() => {
     const defaultIdx = appMode === 'live' ? 0 : appMode === 'movies' ? 1 : 2;
     setToolbarIndex(defaultIdx);
@@ -1481,19 +1525,19 @@ export const App: React.FC = () => {
     [activePlaylist, loadSeriesData, loadVodData, seriesCategoryId, vodCategoryId],
   );
 
-  // ─── Navegação por teclado / controle remoto ──────────────────────────────
-  // (os modos VOD delegam para VodBrowser e SeriesDetailModal, que têm seus próprios handlers)
+  // â”€â”€â”€ NavegaÃ§Ã£o por teclado / controle remoto â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // (os modos VOD delegam para VodBrowser e SeriesDetailModal, que tÃªm seus prÃ³prios handlers)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       const isTypingInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
 
-      // ── VOD player fullscreen (VodPlayerOverlay trata tudo via capture) ───
+      // â”€â”€ VOD player fullscreen (VodPlayerOverlay trata tudo via capture) â”€â”€â”€
       if (vodPlayback && viewMode === 'fullscreen') {
         return;
       }
 
-      // ── Modal aberto ─────────────────────────────────────────────────────
+      // â”€â”€ Modal aberto â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
       if (activeModal !== 'none') {
         if (
           activeModal !== 'setup' &&
@@ -1536,12 +1580,12 @@ export const App: React.FC = () => {
         return;
       }
 
-      // ── Série detalhe aberto ──────────────────────────────────────────────
-      if (selectedSeries) return; // SeriesDetailModal tem seu próprio handler
+      // â”€â”€ SÃ©rie detalhe aberto â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+      if (selectedSeries) return; // SeriesDetailModal tem seu prÃ³prio handler
 
       if (isTypingInput) return;
 
-      // ── Teclas coloridas (válidas em todos os modos) ───────────────────────
+      // â”€â”€ Teclas coloridas (vÃ¡lidas em todos os modos) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
       if (e.keyCode === WEBOS_KEYS.RED || e.key === 'ColorF0Red') {
         if (activePlaylist && appMode === 'live') {
           e.preventDefault();
@@ -1557,7 +1601,7 @@ export const App: React.FC = () => {
       }
       if (e.keyCode === WEBOS_KEYS.GREEN || e.key === 'ColorF1Green') {
         e.preventDefault();
-        if (appMode === 'live') setActiveModal('search');
+        setActiveModal('search');
         return;
       }
       if (e.keyCode === WEBOS_KEYS.YELLOW || e.key === 'ColorF2Yellow') {
@@ -1577,7 +1621,7 @@ export const App: React.FC = () => {
         return;
       }
 
-      // ─── Modos VOD: navegação entre toolbar, sidebar de categorias e grid ──
+      // â”€â”€â”€ Modos VOD: navegaÃ§Ã£o entre toolbar, sidebar de categorias e grid â”€â”€
       if (appMode === 'movies' || appMode === 'series') {
         if (e.keyCode === WEBOS_KEYS.MENU) {
           e.preventDefault();
@@ -1664,7 +1708,7 @@ export const App: React.FC = () => {
         return;
       }
 
-      // ─── Modo LIVE: fullscreen ────────────────────────────────────────────
+      // â”€â”€â”€ Modo LIVE: fullscreen â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
       if (/^[0-9]$/.test(e.key)) {
         e.preventDefault();
         const nextDigits = (numericEntry + e.key).slice(0, 4);
@@ -1677,7 +1721,7 @@ export const App: React.FC = () => {
           if (match) {
             tuneChannel(match, viewMode === 'fullscreen');
           } else {
-            showToast(`Canal ${targetNo} não encontrado.`);
+            showToast(`Canal ${targetNo} nÃ£o encontrado.`);
           }
           setNumericEntry('');
         }, 1400);
@@ -1736,7 +1780,7 @@ export const App: React.FC = () => {
           return;
         }
 
-        // OSD Visível: alternar entre botões de ação e barra de últimos canais
+        // OSD VisÃ­vel: alternar entre botÃµes de aÃ§Ã£o e barra de Ãºltimos canais
         if (isUpKey(e)) {
           e.preventDefault();
           if (osdFocusZone === 'recents') {
@@ -1972,7 +2016,7 @@ export const App: React.FC = () => {
     zapRelativeChannel,
   ]);
 
-  // ─── EPG / info ───────────────────────────────────────────────────────────
+  // â”€â”€â”€ EPG / info â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const infoChannel = viewMode === 'fullscreen' ? playingChannel : selectedChannel;
   const infoPrograms = useMemo(
     () => (infoChannel ? getProgramsForChannel(epgMap, infoChannel) : []),
@@ -1999,11 +2043,11 @@ export const App: React.FC = () => {
       ? { top: previewRect.top, left: previewRect.left, width: previewRect.width, height: previewRect.height }
       : { opacity: 0, pointerEvents: 'none' };
 
-  // ─── Toolbar: botões e índices ─────────────────────────────────────────────
+  // â”€â”€â”€ Toolbar: botÃµes e Ã­ndices â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const TOOLBAR_ITEMS = [
     { id: 'live', icon: <Tv size={18} />, label: 'TV ao Vivo' },
     { id: 'movies', icon: <Film size={18} />, label: 'Filmes' },
-    { id: 'series', icon: <Tv2 size={18} />, label: 'Séries' },
+    { id: 'series', icon: <Tv2 size={18} />, label: 'SÃ©ries' },
     { id: 'playlists', icon: <ListVideo size={18} />, label: 'Listas' },
     { id: 'search', icon: <Search size={18} />, label: 'Buscar' },
     { id: 'settings', icon: <Settings size={18} />, label: 'Ajustes' },
@@ -2015,13 +2059,13 @@ export const App: React.FC = () => {
     activateToolbarItem(idx);
   };
 
-  // ─── RENDER ───────────────────────────────────────────────────────────────
+  // â”€â”€â”€ RENDER â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   return (
     <div
       className={`app-shell ${viewMode === 'fullscreen' ? 'is-fullscreen' : 'is-guide'}`}
       onMouseMove={() => { if (viewMode === 'fullscreen') refreshOsdTimer(); }}
     >
-      {/* Palco único de vídeo — live ou VOD */}
+      {/* Palco Ãºnico de vÃ­deo â€” live ou VOD */}
       <div
         className={`player-stage ${isVideoFullscreen ? 'mode-fullscreen' : 'mode-preview'}`}
         style={
@@ -2067,9 +2111,9 @@ export const App: React.FC = () => {
         )}
       </div>
 
-      {/* ═══════════════════════════════════════════════════════════════════ */}
+      {/* â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */}
       {/* INTERFACE GUIA TV (Normal ou Overlay Transparente sobre Tela Cheia) */}
-      {/* ═══════════════════════════════════════════════════════════════════ */}
+      {/* â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */}
       {(viewMode === 'guide' || viewMode === 'epg_overlay') && (
         <div
           className={`guide-layout ${
@@ -2091,14 +2135,14 @@ export const App: React.FC = () => {
                 focusedColumn === 'groups' ? 'is-hint-active' : ''
               }`}
               onClick={openToolbar}
-              title="Abrir menu lateral (◀)"
+              title="Abrir menu lateral (â—€)"
               aria-label="Abrir menu lateral"
             >
               <span className="left-toolbar-edge-pill" />
             </button>
           )}
 
-          {/* Backdrop e Toolbar oculta retrátil no canto esquerdo */}
+          {/* Backdrop e Toolbar oculta retrÃ¡til no canto esquerdo */}
           <div
             className={`left-toolbar-backdrop ${isToolbarOpen ? 'is-open' : ''}`}
             onClick={() => setFocusedColumn('groups')}
@@ -2144,9 +2188,9 @@ export const App: React.FC = () => {
             </div>
 
             <div className="left-toolbar-footer">
-              <span>▲▼ Navegar</span>
+              <span>â–²â–¼ Navegar</span>
               <span>OK Abrir</span>
-              <span>▶ Fechar</span>
+              <span>â–¶ Fechar</span>
             </div>
           </nav>
 
@@ -2169,7 +2213,7 @@ export const App: React.FC = () => {
               {loadingLiveGroup && <Loader2 size={13} className="spin-icon" />}
             </div>
 
-            {/* Lista de grupos: TV ao Vivo, Filmes ou Séries */}
+            {/* Lista de grupos: TV ao Vivo, Filmes ou SÃ©ries */}
             {appMode === 'live' && (
               <div className="groups-scroll" ref={groupsScrollRef}>
                 {groups.map((grp) => {
@@ -2194,7 +2238,7 @@ export const App: React.FC = () => {
                         {grp.kind === 'all' && <FolderHeart size={14} />}
                         <span className="group-name">{grp.name}</span>
                       </span>
-                      <span className="group-count">{grp.count < 0 ? '•••' : grp.count}</span>
+                      <span className="group-count">{grp.count < 0 ? 'â€¢â€¢â€¢' : grp.count}</span>
                     </button>
                   );
                 })}
@@ -2272,9 +2316,9 @@ export const App: React.FC = () => {
             )}
           </aside>
 
-          {/* Área direita: Live TV ou VOD */}
+          {/* Ãrea direita: Live TV ou VOD */}
           <main className="guide-main">
-            {/* ── LIVE TV ── */}
+            {/* â”€â”€ LIVE TV â”€â”€ */}
             {appMode === 'live' && (
               <>
                 <section className="guide-hero">
@@ -2297,7 +2341,7 @@ export const App: React.FC = () => {
                                     : streamMeta.height >= 720
                                     ? '720p HD'
                                     : `${streamMeta.width}x${streamMeta.height}`}{' '}
-                                  • {streamMeta.engine}
+                                  â€¢ {streamMeta.engine}
                                 </span>
                               )}
                               <button
@@ -2323,12 +2367,12 @@ export const App: React.FC = () => {
                         </div>
                         <div className="hero-prog-block">
                           <div className="hero-prog-title-row">
-                            <h2>{displayedProg?.title || 'Programação não informada'}</h2>
+                            <h2>{displayedProg?.title || 'ProgramaÃ§Ã£o nÃ£o informada'}</h2>
                             {displayedProg && (
                               <span className="hero-prog-time">
                                 {formatTimeRange(displayedProg.start, displayedProg.end)}
                                 {nowMs >= displayedProg.start && nowMs < displayedProg.end
-                                  ? ` • ${formatRemaining(displayedProg.end, nowMs)}`
+                                  ? ` â€¢ ${formatRemaining(displayedProg.end, nowMs)}`
                                   : ''}
                               </span>
                             )}
@@ -2356,7 +2400,7 @@ export const App: React.FC = () => {
                     ) : (
                       <div className="hero-empty">
                         <h1>Nenhum canal selecionado</h1>
-                        <p>Adicione uma lista Xtream Codes ou M3U no botão Listas.</p>
+                        <p>Adicione uma lista Xtream Codes ou M3U no botÃ£o Listas.</p>
                       </div>
                     )}
                   </div>
@@ -2394,7 +2438,7 @@ export const App: React.FC = () => {
               </>
             )}
 
-            {/* ── FILMES (VOD) ── */}
+            {/* â”€â”€ FILMES (VOD) â”€â”€ */}
             {appMode === 'movies' && (
               <div className="vod-container">
                 <VodBrowser
@@ -2444,7 +2488,7 @@ export const App: React.FC = () => {
               </div>
             )}
 
-            {/* ── SÉRIES ── */}
+            {/* â”€â”€ SÃ‰RIES â”€â”€ */}
             {appMode === 'series' && (
               <div className="vod-container">
                 <VodBrowser
@@ -2472,17 +2516,15 @@ export const App: React.FC = () => {
             {/* Footer */}
             <footer className="guide-footer-bar">
               {appMode === 'live' && (
-                <>
-                  <span className="footer-hint">
-                    <i className="color-dot dot-yellow" />
-                    <b>Amarelo</b>: Favoritos
-                  </span>
-                  <span className="footer-hint">
-                    <i className="color-dot dot-green" />
-                    <b>Verde</b>: Buscar
-                  </span>
-                </>
+                <span className="footer-hint">
+                  <i className="color-dot dot-yellow" />
+                  <b>Amarelo</b>: Favoritos
+                </span>
               )}
+              <span className="footer-hint">
+                <i className="color-dot dot-green" />
+                <b>Verde</b>: Buscar
+              </span>
               <span className="footer-hint">
                 <i className="color-dot dot-red" />
                 <b>Vermelho</b>: Atualizar
@@ -2493,7 +2535,7 @@ export const App: React.FC = () => {
               </span>
               {(appMode === 'movies' || appMode === 'series') && (
                 <span className="footer-hint">
-                  <b>◀ Voltar</b>: TV ao Vivo
+                  <b>â—€ Voltar</b>: TV ao Vivo
                 </span>
               )}
               {appMode === 'live' && (
@@ -2530,7 +2572,7 @@ export const App: React.FC = () => {
         />
       )}
 
-      {/* Modal de detalhe de série */}
+      {/* Modal de detalhe de sÃ©rie */}
       {selectedSeries && activePlaylist && (
         <SeriesDetailModal
           series={selectedSeries}
@@ -2595,11 +2637,53 @@ export const App: React.FC = () => {
       )}
       {activeModal === 'search' && (
         <SearchModal
+          initialTab={appMode}
           channels={channels}
           epgMap={epgMap}
           nowMs={nowMs}
+          movies={
+            vodCacheRef.current['__ALL__']?.length
+              ? vodCacheRef.current['__ALL__']
+              : Object.values(vodCacheRef.current).flat()
+          }
+          series={
+            seriesCacheRef.current['__ALL__']?.length
+              ? seriesCacheRef.current['__ALL__']
+              : Object.values(seriesCacheRef.current).flat()
+          }
+          loadingMovies={vodLoading}
+          loadingSeries={seriesLoading}
+          hasXtreamVod={activePlaylist?.type === 'xtream'}
+          onRequestLoadMovies={() => activePlaylist && void ensureAllMovies(activePlaylist)}
+          onRequestLoadSeries={() => activePlaylist && void ensureAllSeries(activePlaylist)}
           onClose={() => setActiveModal('none')}
           onSelectChannel={(ch) => tuneChannel(ch, viewMode === 'fullscreen')}
+          onSelectMovie={(vod) => {
+            if (!activePlaylist) return;
+            const url = buildVodStreamUrl(activePlaylist, vod);
+            const saved = vodHistory.find(
+              (h) => h.key === `movie-${vod.stream_id}` && !h.completed,
+            );
+            const movieTraktId = getCachedTraktId('movie', vod.name);
+            const traktPct =
+              traktSummary?.inProgressMovies[normalizeMediaTitle(vod.name)] ??
+              (movieTraktId !== undefined
+                ? traktSummary?.inProgressMovieIds[movieTraktId]
+                : undefined);
+            playVod({
+              url,
+              title: vod.name,
+              poster: vod.stream_icon,
+              kind: 'movie',
+              itemId: vod.stream_id,
+              rating: vod.rating,
+              year: vod.release_date || vod.year,
+              containerExtension: vod.container_extension,
+              initialTime: saved?.currentTime,
+              initialProgressPct: saved?.currentTime ? undefined : traktPct,
+            });
+          }}
+          onSelectSeries={(s) => setSelectedSeries(s)}
         />
       )}
       {activeModal === 'settings' && (
@@ -2615,9 +2699,9 @@ export const App: React.FC = () => {
           syncingTrakt={syncingTrakt}
           traktSummaryText={
             traktSummary
-              ? `Nuvem Trakt: ${traktSummary.watchedMovies.size} filme(s) concluído(s), ${Object.keys(traktSummary.inProgressMovies).length} em andamento • ${Object.keys(traktSummary.watchedEpisodesByShow).length} série(s) assistida(s), ${Object.keys(traktSummary.inProgressShows).length} em andamento${lastTraktScrobble ? ` | Último envio: ${lastTraktScrobble}` : ''}`
+              ? `Nuvem Trakt: ${traktSummary.watchedMovies.size} filme(s) concluÃ­do(s), ${Object.keys(traktSummary.inProgressMovies).length} em andamento â€¢ ${Object.keys(traktSummary.watchedEpisodesByShow).length} sÃ©rie(s) assistida(s), ${Object.keys(traktSummary.inProgressShows).length} em andamento${lastTraktScrobble ? ` | Ãšltimo envio: ${lastTraktScrobble}` : ''}`
               : lastTraktScrobble
-                ? `Último envio: ${lastTraktScrobble}`
+                ? `Ãšltimo envio: ${lastTraktScrobble}`
                 : undefined
           }
         />
@@ -2658,7 +2742,7 @@ export const App: React.FC = () => {
             <Loader2 size={44} className="spin-icon loading-spinner" />
             <h3>{loadingSourceName || 'Carregando lista IPTV...'}</h3>
             <p className="loading-stage">{loadingStage}</p>
-            <span className="loading-subhint">Aguarde — listas grandes podem levar alguns segundos.</span>
+            <span className="loading-subhint">Aguarde â€” listas grandes podem levar alguns segundos.</span>
           </div>
         </div>
       )}

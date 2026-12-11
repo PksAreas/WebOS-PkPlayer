@@ -9,6 +9,7 @@ const KEYS = {
   RECENT_CHANNELS: 'pkplayer_webos_recent_channels_v1',
   LAST_CHANNEL: 'pkplayer_webos_last_channel_v1',
   LAST_CHANNEL_OBJ: 'pkplayer_webos_last_channel_obj_v1',
+  LAST_GROUP: 'pkplayer_webos_last_group_v1',
   SETTINGS: 'pkplayer_webos_settings_v1',
   SETUP_DONE: 'pkplayer_webos_setup_done_v1',
   VOD_HISTORY: 'pkplayer_webos_vod_history_v1',
@@ -128,6 +129,22 @@ export function loadLastChannelId(): string | null {
 export function saveLastChannelId(id: string): void {
   try {
     localStorage.setItem(KEYS.LAST_CHANNEL, id);
+  } catch {
+    // Ignora
+  }
+}
+
+export function loadLastGroup(): string | null {
+  try {
+    return localStorage.getItem(KEYS.LAST_GROUP);
+  } catch {
+    return null;
+  }
+}
+
+export function saveLastGroup(group: string): void {
+  try {
+    localStorage.setItem(KEYS.LAST_GROUP, group);
   } catch {
     // Ignora
   }
