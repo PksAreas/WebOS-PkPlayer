@@ -308,6 +308,70 @@ async function fetchPtTranslationTitle(
   }
 }
 
+export async function markTraktWatched(
+  rawConfig: TraktConfig,
+  playback: VodPlaybackState,
+  onUpdateConfig: (next: TraktConfig) => void,
+): Promise<ScrobbleResult> {
+  const config = await ensureValidTraktToken(rawConfig, onUpdateConfig);
+  if (!config?.accessToken) {
+    return { ok: false, message: 'Sem token Trakt válido.' };
+  }
+
+  let body: Record<string, unknown>;
+  let label = cleanDisplayTitle(playback.title);
+
+  if (playback.kind === 'movie') {
+    const traktId = await resolveTraktId('movie', playback.title, config.clientId, playback.year);
+    const yearNum = playback.year ? Number(String(playback.year).slice(0, 4)) : undefined;
+    body = {
+      movies: [
+        traktId
+          ? { ids: { trakt: traktId } }
+          : {
+              title: cleanDisplayTitle(playback.title),
+              ...(yearNum && Number.isFinite(yearNum) ? { year: yearNum } : {}),
+            },
+      ],
+    };
+  } else {
+    const ep = playback.episodes?.[playback.currentEpisodeIndex ?? 0];
+    if (!ep) return { ok: false, message: 'Episódio não identificado.' };
+    const rawShowTitle = playback.seriesName || playback.title;
+    const season = Number(playback.seasonNumber ?? 1);
+    const epNum = Number(ep.episodeNum);
+    label = `${cleanDisplayTitle(rawShowTitle)} S${season}E${epNum}`;
+    const traktId = await resolveTraktId('show', rawShowTitle, config.clientId);
+    body = {
+      shows: [
+        {
+          ...(traktId ? { ids: { trakt: traktId } } : { title: cleanDisplayTitle(rawShowTitle) }),
+          seasons: [
+            {
+              number: season,
+              episodes: [{ number: epNum }],
+            },
+          ],
+        },
+      ],
+    };
+  }
+
+  try {
+    const res = await fetch(`${TRAKT_API}/sync/history`, {
+      method: 'POST',
+      headers: buildHeaders(config.clientId, config.accessToken),
+      body: JSON.stringify(body),
+    });
+    if (res.ok) {
+      return { ok: true, message: `${label} (concluído) → OK` };
+    }
+    return { ok: false, message: `${label} (history) → HTTP ${res.status}` };
+  } catch {
+    return { ok: false, message: `${label} (history) → erro de rede` };
+  }
+}
+
 export async function scrobbleTrakt(
   rawConfig: TraktConfig,
   action: 'start' | 'pause' | 'stop',
@@ -485,8 +549,11 @@ export async function fetchTraktWatchedSummary(
     }
   }
 
-  // Resolve títulos em português (PT-BR/PT) para os itens retornados do Trakt (máx 15 por sync)
+  // Resolve títulos em português (PT-BR/PT) para os itens retornados do Trakt
+  // Itens já cacheados no localStorage não consomem cota de requisições
+  const ptCache = readPtCache();
   const ptTasks: Array<Promise<void>> = [];
+  let uncachedCount = 0;
   const queued = new Set<string>();
   const enqueuePt = (
     kind: 'movies' | 'shows',
@@ -494,7 +561,10 @@ export async function fetchTraktWatchedSummary(
     onPt: (ptKey: string) => void,
   ) => {
     const qk = `${kind}:${traktId}`;
-    if (queued.has(qk) || ptTasks.length >= 15) return;
+    if (queued.has(qk)) return;
+    const isCached = ptCache[qk] !== undefined;
+    if (!isCached && uncachedCount >= 35) return;
+    if (!isCached) uncachedCount += 1;
     queued.add(qk);
     ptTasks.push(
       fetchPtTranslationTitle(kind, traktId, config.clientId).then((pt) => {
@@ -503,14 +573,6 @@ export async function fetchTraktWatchedSummary(
     );
   };
 
-  for (const id of Object.keys(inProgressMovieIds)) {
-    const numId = Number(id);
-    enqueuePt('movies', numId, (ptKey) => {
-      if (inProgressMovies[ptKey] === undefined) {
-        inProgressMovies[ptKey] = inProgressMovieIds[numId];
-      }
-    });
-  }
   for (const id of Object.keys(inProgressShowIds)) {
     const numId = Number(id);
     enqueuePt('shows', numId, (ptKey) => {
@@ -519,17 +581,25 @@ export async function fetchTraktWatchedSummary(
       }
     });
   }
-  for (const id of watchedMovieIds) {
-    enqueuePt('movies', id, (ptKey) => {
-      watchedMovies.add(ptKey);
-    });
-  }
   for (const id of Object.keys(watchedEpisodesByShowId)) {
     const numId = Number(id);
     enqueuePt('shows', numId, (ptKey) => {
       if (!watchedEpisodesByShow[ptKey]) {
         watchedEpisodesByShow[ptKey] = watchedEpisodesByShowId[numId];
       }
+    });
+  }
+  for (const id of Object.keys(inProgressMovieIds)) {
+    const numId = Number(id);
+    enqueuePt('movies', numId, (ptKey) => {
+      if (inProgressMovies[ptKey] === undefined) {
+        inProgressMovies[ptKey] = inProgressMovieIds[numId];
+      }
+    });
+  }
+  for (const id of watchedMovieIds) {
+    enqueuePt('movies', id, (ptKey) => {
+      watchedMovies.add(ptKey);
     });
   }
 

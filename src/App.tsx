@@ -81,6 +81,7 @@ import {
 import {
   fetchTraktWatchedSummary,
   getCachedTraktId,
+  markTraktWatched,
   normalizeMediaTitle,
   resolveTraktId,
   scrobbleTrakt,
@@ -192,6 +193,9 @@ export const App: React.FC = () => {
   const [seriesCacheTick, setSeriesCacheTick] = useState(0);
   const [selectedSeriesTraktId, setSelectedSeriesTraktId] = useState<number | null>(null);
   const lastTraktSyncRef = useRef<number>(0);
+  const traktMarkedWatchedRef = useRef<Set<string>>(new Set());
+  const syncTraktNowRef = useRef<(silent?: boolean) => Promise<void>>(async () => {});
+  const updateTraktConfigRef = useRef<(next: TraktConfig) => void>(() => {});
 
   // â”€â”€â”€ Live TV: navegaÃ§Ã£o â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const [selectedGroup, setSelectedGroup] = useState<string>(() => loadLastGroup() || 'ALL');
@@ -948,6 +952,29 @@ export const App: React.FC = () => {
         }
       }
 
+      const isCompletedNow =
+        (vodPlayback.kind === 'series' && Boolean(episodeCompleted)) ||
+        (vodPlayback.kind === 'movie' && completed);
+      if (isCompletedNow && traktConfig.accessToken) {
+        const ep = vodPlayback.episodes?.[vodPlayback.currentEpisodeIndex ?? 0];
+        const markKey =
+          vodPlayback.kind === 'series'
+            ? `ep:${vodPlayback.itemId ?? vodPlayback.seriesName ?? vodPlayback.title}:S${vodPlayback.seasonNumber ?? 1}E${ep?.episodeNum ?? vodPlayback.currentEpisodeIndex ?? 0}`
+            : `movie:${vodPlayback.itemId ?? vodPlayback.title}`;
+        if (!traktMarkedWatchedRef.current.has(markKey)) {
+          traktMarkedWatchedRef.current.add(markKey);
+          void markTraktWatched(traktConfig, vodPlayback, updateTraktConfigRef.current).then(
+            (res) => {
+            setLastTraktScrobble(res.message);
+            if (res.ok) {
+              window.setTimeout(() => {
+                void syncTraktNowRef.current(true);
+              }, 1000);
+            }
+          });
+        }
+      }
+
       if (!vodPlayback.itemId) return;
       const key = `${vodPlayback.kind}-${vodPlayback.itemId}`;
       const entry: VodWatchEntry = {
@@ -972,7 +999,7 @@ export const App: React.FC = () => {
         return next;
       });
     },
-    [vodPlayback],
+    [vodPlayback, traktConfig],
   );
 
   // Categorias especiais "Continuar Assistindo" e "Ver Novamente" para Filmes e SÃ©ries
@@ -1096,6 +1123,7 @@ export const App: React.FC = () => {
     setTraktConfig(next);
     saveTraktConfig(next);
   }, []);
+  updateTraktConfigRef.current = updateTraktConfig;
 
   const syncTraktNow = useCallback(
     async (silent = false) => {
@@ -1116,6 +1144,7 @@ export const App: React.FC = () => {
     },
     [traktConfig, updateTraktConfig, showToast],
   );
+  syncTraktNowRef.current = syncTraktNow;
 
   useEffect(() => {
     if (traktConfig.accessToken) {
