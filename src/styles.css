@@ -208,7 +208,7 @@ button {
   color: var(--text-secondary);
 }
 
-/* ===== TOOLBAR OCULTA RETRÁTIL (CANTO ESQUERDO) ===== */
+/* ===== TOOLBAR OCULTA RETRÃTIL (CANTO ESQUERDO) ===== */
 .left-toolbar-edge-trigger {
   position: fixed;
   top: 0;
@@ -245,7 +245,7 @@ button {
   inset: 0;
   z-index: 40;
   background: rgba(5, 8, 15, 0.56);
-  backdrop-filter: blur(3px);
+
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.2s ease;
@@ -1072,7 +1072,7 @@ button {
   color: var(--text-muted);
 }
 
-/* ===== ÚLTIMOS CANAIS ASSISTIDOS NO OSD ===== */
+/* ===== ÃšLTIMOS CANAIS ASSISTIDOS NO OSD ===== */
 .fs-recents-section {
   margin-top: 14px;
   padding-top: 12px;
@@ -1260,7 +1260,7 @@ button {
   justify-content: center;
   padding: 24px;
   background: rgba(5, 8, 15, 0.78);
-  backdrop-filter: blur(8px);
+
 }
 
 .modal-card {
@@ -1511,6 +1511,48 @@ select {
   background: rgba(239, 68, 68, 0.14);
 }
 
+.search-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.search-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  border: 1px solid transparent;
+}
+
+.search-tab-btn.is-active {
+  background: var(--accent);
+  color: #fff;
+}
+
+.search-tab-btn:focus {
+  border-color: #7cc0ff;
+  outline: none;
+}
+
+.search-vod-thumb {
+  width: 36px;
+  height: 50px;
+  border-radius: 6px;
+  object-fit: cover;
+  flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.06);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+}
+
 .search-input-wrap {
   display: flex;
   align-items: center;
@@ -1619,7 +1661,7 @@ select {
   font-size: 13px;
 }
 
-/* ===== RODAPÉ DE ATALHOS & OVERLAY DE CARREGAMENTO ===== */
+/* ===== RODAPÃ‰ DE ATALHOS & OVERLAY DE CARREGAMENTO ===== */
 .guide-footer-bar {
   display: flex;
   align-items: center;
@@ -1679,7 +1721,7 @@ select {
   justify-content: center;
   padding: 24px;
   background: rgba(6, 10, 18, 0.82);
-  backdrop-filter: blur(8px);
+
 }
 
 .loading-card {
@@ -1744,7 +1786,7 @@ select {
   background: transparent;
 }
 
-/* ===== VOD BROWSER (FILMES & SÉRIES) ===== */
+/* ===== VOD BROWSER (FILMES & SÃ‰RIES) ===== */
 .vod-container {
   flex: 1;
   min-height: 0;
@@ -1845,14 +1887,13 @@ select {
   border-radius: 10px;
   overflow: hidden;
   border: 2px solid transparent;
-  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+  transition: border-color 0.1s ease;
 }
 
 .vod-poster-btn:hover,
 .vod-poster-btn.is-focused {
-  transform: scale(1.04);
   border-color: var(--accent);
-  box-shadow: 0 0 22px var(--accent-glow);
+  background: #1a2438;
   outline: none;
 }
 
@@ -1987,7 +2028,7 @@ select {
   border-radius: 12px;
   background: rgba(9, 13, 20, 0.82);
   border: 1px solid rgba(255, 255, 255, 0.14);
-  backdrop-filter: blur(8px);
+
 }
 
 .vod-player-osd span {
@@ -2586,7 +2627,7 @@ select {
   border-radius: 16px;
   background: rgba(9, 13, 20, 0.84);
   border: 1px solid rgba(255, 255, 255, 0.12);
-  backdrop-filter: blur(10px);
+
 }
 
 .vod-progress-row {
@@ -2707,7 +2748,7 @@ select {
   outline: none;
 }
 
-/* Drawer rápido de episódios no player */
+/* Drawer rÃ¡pido de episÃ³dios no player */
 .vod-episodes-drawer-backdrop {
   position: absolute;
   inset: 0;
@@ -2715,7 +2756,7 @@ select {
   display: flex;
   justify-content: flex-end;
   background: rgba(5, 8, 15, 0.55);
-  backdrop-filter: blur(4px);
+
 }
 
 .vod-episodes-drawer {
@@ -2798,7 +2839,7 @@ select {
   inset: 0;
   z-index: 25;
   background: rgba(6, 10, 18, var(--epg-overlay-alpha, 0.65));
-  backdrop-filter: blur(5px);
+
 }
 
 .guide-layout.is-epg-overlay .groups-sidebar {
@@ -2807,7 +2848,7 @@ select {
 
 .guide-layout.is-epg-overlay .left-toolbar-drawer {
   background: rgba(10, 15, 24, 0.94);
-  backdrop-filter: blur(10px);
+
 }
 
 .guide-layout.is-epg-overlay .guide-hero {
@@ -2838,7 +2879,7 @@ select {
   background: rgba(10, 15, 24, var(--epg-overlay-alpha, 0.72));
 }
 
-/* ===== CARD DE AUTOPLAY PRÓXIMO EPISÓDIO ===== */
+/* ===== CARD DE AUTOPLAY PRÃ“XIMO EPISÃ“DIO ===== */
 .vod-next-ep-card {
   position: absolute;
   right: 38px;
@@ -2851,7 +2892,7 @@ select {
   background: rgba(9, 13, 20, 0.92);
   border: 1px solid rgba(43, 144, 255, 0.45);
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.75);
-  backdrop-filter: blur(10px);
+
   display: flex;
   flex-direction: column;
   gap: 14px;

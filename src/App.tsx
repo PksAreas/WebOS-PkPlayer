@@ -47,6 +47,7 @@ import {
   loadFavorites,
   loadLastChannel,
   loadLastChannelId,
+  loadLastGroup,
   loadPlaylists,
   loadRecentChannels,
   loadRecents,
@@ -59,6 +60,7 @@ import {
   saveFavoriteChannels,
   saveFavorites,
   saveLastChannel,
+  saveLastGroup,
   savePlaylists,
   saveRecentChannels,
   saveRecents,
@@ -196,7 +198,7 @@ export const App: React.FC = () => {
   const lastTraktSyncRef = useRef<number>(0);
 
   // ─── Live TV: navegação ────────────────────────────────────────────────────
-  const [selectedGroup, setSelectedGroup] = useState<string>('ALL');
+  const [selectedGroup, setSelectedGroup] = useState<string>(() => loadLastGroup() || 'ALL');
   const [selectedChannelId, setSelectedChannelId] = useState<string | null>(null);
   const [playingChannelId, setPlayingChannelId] = useState<string | null>(null);
   const [focusedColumn, setFocusedColumn] = useState<FocusColumn>('channels');
@@ -281,10 +283,16 @@ export const App: React.FC = () => {
     return () => window.clearTimeout(t);
   }, [toastMsg]);
 
+  useEffect(() => {
+    if (!loadingPlaylist && channels.length > 0) {
+      saveLastGroup(selectedGroup);
+    }
+  }, [selectedGroup, loadingPlaylist, channels.length]);
+
   // ─── Auto-scroll grupos (Live, Filmes e Séries) ──────────────────────────
   useEffect(() => {
     if (focusedColumn === 'groups' && selectedGroupRef.current) {
-      selectedGroupRef.current.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      selectedGroupRef.current.scrollIntoView({ block: 'nearest', behavior: 'auto' });
     }
   }, [selectedGroup, vodCategoryId, seriesCategoryId, appMode, focusedColumn]);
 
@@ -357,17 +365,35 @@ export const App: React.FC = () => {
 
         const lastObj = settings.autoPlayLastChannel ? loadLastChannel() : null;
         const lastId = loadLastChannelId();
+        const savedGroup = loadLastGroup();
 
         if (res.liveCategories && res.liveCategories.length > 0 && res.initialGroupName) {
           setLiveCategories(res.liveCategories);
           liveCacheRef.current[res.initialGroupName] = res.channels;
+          const savedGroupValid =
+            savedGroup === 'FAV' ||
+            savedGroup === 'RECENT' ||
+            savedGroup === 'ALL' ||
+            (savedGroup !== null &&
+              res.liveCategories.some((c) => c.category_name === savedGroup));
           const lastCatExists =
             lastObj &&
             res.liveCategories.some((c) => c.category_name === lastObj.group);
-          setSelectedGroup(lastCatExists && lastObj ? lastObj.group : res.initialGroupName);
+          setSelectedGroup(
+            savedGroupValid && savedGroup
+              ? savedGroup
+              : lastCatExists && lastObj
+                ? lastObj.group
+                : res.initialGroupName,
+          );
         } else {
           setLiveCategories([]);
-          setSelectedGroup('ALL');
+          const savedGroupValid =
+            savedGroup === 'FAV' ||
+            savedGroup === 'RECENT' ||
+            savedGroup === 'ALL' ||
+            (savedGroup !== null && res.channels.some((c) => c.group === savedGroup));
+          setSelectedGroup(savedGroupValid && savedGroup ? savedGroup : 'ALL');
         }
 
         setPlaylists((prev) => {
@@ -439,6 +465,48 @@ export const App: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activePlaylistId]);
 
+  const ensureAllMovies = useCallback(
+    async (source: PlaylistSource) => {
+      if (source.type !== 'xtream') return;
+      if (vodCacheRef.current['__ALL__']?.length) return;
+      setVodLoading(true);
+      try {
+        let allMovies = await loadVodStreams(source, settings.corsProxy);
+        if (allMovies.length === 0) {
+          const cats =
+            vodCategories.length > 0
+              ? vodCategories
+              : await loadVodCategories(source, settings.corsProxy);
+          if (cats.length > 0 && vodCategories.length === 0) setVodCategories(cats);
+          const collected: VodStream[] = [];
+          for (let i = 0; i < cats.length; i += 5) {
+            const batch = cats.slice(i, i + 5);
+            const results = await Promise.all(
+              batch.map(async (c) => {
+                if (vodCacheRef.current[c.category_id]?.length) {
+                  return vodCacheRef.current[c.category_id];
+                }
+                const res = await loadVodStreams(source, settings.corsProxy, c.category_id);
+                if (res.length > 0) vodCacheRef.current[c.category_id] = res;
+                return res;
+              }),
+            );
+            collected.push(...results.flat());
+            setVodCacheTick((t) => t + 1);
+          }
+          allMovies = collected;
+        }
+        if (allMovies.length > 0) {
+          vodCacheRef.current['__ALL__'] = allMovies;
+          setVodCacheTick((t) => t + 1);
+        }
+      } finally {
+        setVodLoading(false);
+      }
+    },
+    [settings.corsProxy, vodCategories],
+  );
+
   // ─── Carregar VOD (filmes) sob demanda por categoria ───────────────────────
   const loadVodData = useCallback(
     async (source: PlaylistSource, requestedCatId?: string, forceRefresh = false) => {
@@ -451,40 +519,7 @@ export const App: React.FC = () => {
         setVodCategoryId(requestedCatId);
         setVodError(null);
         if (traktConfig.accessToken && !vodCacheRef.current['__ALL__']?.length) {
-          setVodLoading(true);
-          try {
-            let allMovies = await loadVodStreams(source, settings.corsProxy);
-            if (allMovies.length === 0) {
-              const cats =
-                vodCategories.length > 0
-                  ? vodCategories
-                  : await loadVodCategories(source, settings.corsProxy);
-              if (cats.length > 0 && vodCategories.length === 0) setVodCategories(cats);
-              const collected: VodStream[] = [];
-              for (let i = 0; i < cats.length; i += 5) {
-                const batch = cats.slice(i, i + 5);
-                const results = await Promise.all(
-                  batch.map(async (c) => {
-                    if (vodCacheRef.current[c.category_id]?.length) {
-                      return vodCacheRef.current[c.category_id];
-                    }
-                    const res = await loadVodStreams(source, settings.corsProxy, c.category_id);
-                    if (res.length > 0) vodCacheRef.current[c.category_id] = res;
-                    return res;
-                  }),
-                );
-                collected.push(...results.flat());
-                setVodCacheTick((t) => t + 1);
-              }
-              allMovies = collected;
-            }
-            if (allMovies.length > 0) {
-              vodCacheRef.current['__ALL__'] = allMovies;
-              setVodCacheTick((t) => t + 1);
-            }
-          } finally {
-            setVodLoading(false);
-          }
+          await ensureAllMovies(source);
         } else {
           setVodLoading(false);
         }
@@ -526,7 +561,49 @@ export const App: React.FC = () => {
         setVodLoading(false);
       }
     },
-    [settings.corsProxy, vodCategories, vodCategoryId, traktConfig.accessToken],
+    [settings.corsProxy, vodCategories, vodCategoryId, traktConfig.accessToken, ensureAllMovies],
+  );
+
+  const ensureAllSeries = useCallback(
+    async (source: PlaylistSource) => {
+      if (source.type !== 'xtream') return;
+      if (seriesCacheRef.current['__ALL__']?.length) return;
+      setSeriesLoading(true);
+      try {
+        let allShows = await loadSeries(source, settings.corsProxy);
+        if (allShows.length === 0) {
+          const cats =
+            seriesCategories.length > 0
+              ? seriesCategories
+              : await loadSeriesCategories(source, settings.corsProxy);
+          if (cats.length > 0 && seriesCategories.length === 0) setSeriesCategories(cats);
+          const collected: Series[] = [];
+          for (let i = 0; i < cats.length; i += 5) {
+            const batch = cats.slice(i, i + 5);
+            const results = await Promise.all(
+              batch.map(async (c) => {
+                if (seriesCacheRef.current[c.category_id]?.length) {
+                  return seriesCacheRef.current[c.category_id];
+                }
+                const res = await loadSeries(source, settings.corsProxy, c.category_id);
+                if (res.length > 0) seriesCacheRef.current[c.category_id] = res;
+                return res;
+              }),
+            );
+            collected.push(...results.flat());
+            setSeriesCacheTick((t) => t + 1);
+          }
+          allShows = collected;
+        }
+        if (allShows.length > 0) {
+          seriesCacheRef.current['__ALL__'] = allShows;
+          setSeriesCacheTick((t) => t + 1);
+        }
+      } finally {
+        setSeriesLoading(false);
+      }
+    },
+    [settings.corsProxy, seriesCategories],
   );
 
   // ─── Carregar Séries sob demanda por categoria ────────────────────────────
@@ -541,40 +618,7 @@ export const App: React.FC = () => {
         setSeriesCategoryId(requestedCatId);
         setSeriesError(null);
         if (traktConfig.accessToken && !seriesCacheRef.current['__ALL__']?.length) {
-          setSeriesLoading(true);
-          try {
-            let allShows = await loadSeries(source, settings.corsProxy);
-            if (allShows.length === 0) {
-              const cats =
-                seriesCategories.length > 0
-                  ? seriesCategories
-                  : await loadSeriesCategories(source, settings.corsProxy);
-              if (cats.length > 0 && seriesCategories.length === 0) setSeriesCategories(cats);
-              const collected: Series[] = [];
-              for (let i = 0; i < cats.length; i += 5) {
-                const batch = cats.slice(i, i + 5);
-                const results = await Promise.all(
-                  batch.map(async (c) => {
-                    if (seriesCacheRef.current[c.category_id]?.length) {
-                      return seriesCacheRef.current[c.category_id];
-                    }
-                    const res = await loadSeries(source, settings.corsProxy, c.category_id);
-                    if (res.length > 0) seriesCacheRef.current[c.category_id] = res;
-                    return res;
-                  }),
-                );
-                collected.push(...results.flat());
-                setSeriesCacheTick((t) => t + 1);
-              }
-              allShows = collected;
-            }
-            if (allShows.length > 0) {
-              seriesCacheRef.current['__ALL__'] = allShows;
-              setSeriesCacheTick((t) => t + 1);
-            }
-          } finally {
-            setSeriesLoading(false);
-          }
+          await ensureAllSeries(source);
         } else {
           setSeriesLoading(false);
         }
@@ -1595,7 +1639,7 @@ export const App: React.FC = () => {
       }
       if (e.keyCode === WEBOS_KEYS.GREEN || e.key === 'ColorF1Green') {
         e.preventDefault();
-        if (appMode === 'live') setActiveModal('search');
+        setActiveModal('search');
         return;
       }
       if (e.keyCode === WEBOS_KEYS.YELLOW || e.key === 'ColorF2Yellow') {
@@ -2346,16 +2390,14 @@ export const App: React.FC = () => {
                 </button>
               </div>
               <div className="mobile-topbar-actions">
-                {appMode === 'live' && (
-                  <button
-                    type="button"
-                    className="mobile-topbar-icon-btn"
-                    onClick={() => setActiveModal('search')}
-                    aria-label="Buscar"
-                  >
-                    <Search size={17} />
-                  </button>
-                )}
+                <button
+                  type="button"
+                  className="mobile-topbar-icon-btn"
+                  onClick={() => setActiveModal('search')}
+                  aria-label="Buscar"
+                >
+                  <Search size={17} />
+                </button>
                 <button
                   type="button"
                   className="mobile-topbar-icon-btn"
@@ -2578,17 +2620,15 @@ export const App: React.FC = () => {
             {/* Footer */}
             <footer className="guide-footer-bar">
               {appMode === 'live' && (
-                <>
-                  <span className="footer-hint">
-                    <i className="color-dot dot-yellow" />
-                    <b>Amarelo</b>: Favoritos
-                  </span>
-                  <span className="footer-hint">
-                    <i className="color-dot dot-green" />
-                    <b>Verde</b>: Buscar
-                  </span>
-                </>
+                <span className="footer-hint">
+                  <i className="color-dot dot-yellow" />
+                  <b>Amarelo</b>: Favoritos
+                </span>
               )}
+              <span className="footer-hint">
+                <i className="color-dot dot-green" />
+                <b>Verde</b>: Buscar
+              </span>
               <span className="footer-hint">
                 <i className="color-dot dot-red" />
                 <b>Vermelho</b>: Atualizar
@@ -2701,11 +2741,53 @@ export const App: React.FC = () => {
       )}
       {activeModal === 'search' && (
         <SearchModal
+          initialTab={appMode}
           channels={channels}
           epgMap={epgMap}
           nowMs={nowMs}
+          movies={
+            vodCacheRef.current['__ALL__']?.length
+              ? vodCacheRef.current['__ALL__']
+              : Object.values(vodCacheRef.current).flat()
+          }
+          series={
+            seriesCacheRef.current['__ALL__']?.length
+              ? seriesCacheRef.current['__ALL__']
+              : Object.values(seriesCacheRef.current).flat()
+          }
+          loadingMovies={vodLoading}
+          loadingSeries={seriesLoading}
+          hasXtreamVod={activePlaylist?.type === 'xtream'}
+          onRequestLoadMovies={() => activePlaylist && void ensureAllMovies(activePlaylist)}
+          onRequestLoadSeries={() => activePlaylist && void ensureAllSeries(activePlaylist)}
           onClose={() => setActiveModal('none')}
           onSelectChannel={(ch) => tuneChannel(ch, viewMode === 'fullscreen')}
+          onSelectMovie={(vod) => {
+            if (!activePlaylist) return;
+            const url = buildVodStreamUrl(activePlaylist, vod);
+            const saved = vodHistory.find(
+              (h) => h.key === `movie-${vod.stream_id}` && !h.completed,
+            );
+            const movieTraktId = getCachedTraktId('movie', vod.name);
+            const traktPct =
+              traktSummary?.inProgressMovies[normalizeMediaTitle(vod.name)] ??
+              (movieTraktId !== undefined
+                ? traktSummary?.inProgressMovieIds[movieTraktId]
+                : undefined);
+            playVod({
+              url,
+              title: vod.name,
+              poster: vod.stream_icon,
+              kind: 'movie',
+              itemId: vod.stream_id,
+              rating: vod.rating,
+              year: vod.release_date || vod.year,
+              containerExtension: vod.container_extension,
+              initialTime: saved?.currentTime,
+              initialProgressPct: saved?.currentTime ? undefined : traktPct,
+            });
+          }}
+          onSelectSeries={(s) => setSelectedSeries(s)}
         />
       )}
       {activeModal === 'settings' && (
