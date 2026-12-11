@@ -64,46 +64,90 @@ export const SearchModal: React.FC<SearchModalProps> = ({
     }
   }, [tab, hasXtreamVod, movies.length, series.length, onRequestLoadMovies, onRequestLoadSeries]);
 
+  const normalizeSearch = (raw?: string | number | null): string =>
+    String(raw ?? '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+
+  const uniqueMovies = useMemo(() => {
+    const seen = new Set<number>();
+    const out: VodStream[] = [];
+    for (const m of movies) {
+      if (!m || seen.has(m.stream_id)) continue;
+      seen.add(m.stream_id);
+      out.push(m);
+    }
+    return out;
+  }, [movies]);
+
+  const uniqueSeries = useMemo(() => {
+    const seen = new Set<number>();
+    const out: Series[] = [];
+    for (const s of series) {
+      if (!s || seen.has(s.series_id)) continue;
+      seen.add(s.series_id);
+      out.push(s);
+    }
+    return out;
+  }, [series]);
+
   const channelResults = useMemo(() => {
     if (tab !== 'live') return [];
-    const q = query.trim().toLowerCase();
-    const list = !q
-      ? channels.slice(0, 40)
-      : channels.filter((ch) => {
-          if (ch.name.toLowerCase().includes(q)) return true;
-          if (ch.group.toLowerCase().includes(q)) return true;
-          const progs = getProgramsForChannel(epgMap, ch);
-          const { current } = getCurrentAndNextProgram(progs, nowMs);
-          return Boolean(current?.title.toLowerCase().includes(q));
-        });
-    return list.slice(0, 50);
+    const q = normalizeSearch(query.trim());
+    if (!q) return channels.slice(0, 40);
+    const out: Channel[] = [];
+    for (const ch of channels) {
+      if (
+        normalizeSearch(ch.name).includes(q) ||
+        normalizeSearch(ch.group).includes(q)
+      ) {
+        out.push(ch);
+      } else {
+        const progs = getProgramsForChannel(epgMap, ch);
+        const { current } = getCurrentAndNextProgram(progs, nowMs);
+        if (current && normalizeSearch(current.title).includes(q)) {
+          out.push(ch);
+        }
+      }
+      if (out.length >= 50) break;
+    }
+    return out;
   }, [tab, channels, epgMap, nowMs, query]);
 
   const movieResults = useMemo(() => {
     if (tab !== 'movies') return [];
-    const q = query.trim().toLowerCase();
-    const list = !q
-      ? movies.slice(0, 40)
-      : movies.filter(
-          (m) =>
-            m.name.toLowerCase().includes(q) ||
-            String(m.year || m.release_date || '').includes(q),
-        );
-    return list.slice(0, 50);
-  }, [tab, movies, query]);
+    const q = normalizeSearch(query.trim());
+    if (!q) return uniqueMovies.slice(0, 40);
+    const out: VodStream[] = [];
+    for (const m of uniqueMovies) {
+      if (
+        normalizeSearch(m.name).includes(q) ||
+        normalizeSearch(m.year || m.release_date).includes(q)
+      ) {
+        out.push(m);
+        if (out.length >= 50) break;
+      }
+    }
+    return out;
+  }, [tab, uniqueMovies, query]);
 
   const seriesResults = useMemo(() => {
     if (tab !== 'series') return [];
-    const q = query.trim().toLowerCase();
-    const list = !q
-      ? series.slice(0, 40)
-      : series.filter(
-          (s) =>
-            s.name.toLowerCase().includes(q) ||
-            String(s.release_date || '').includes(q),
-        );
-    return list.slice(0, 50);
-  }, [tab, series, query]);
+    const q = normalizeSearch(query.trim());
+    if (!q) return uniqueSeries.slice(0, 40);
+    const out: Series[] = [];
+    for (const s of uniqueSeries) {
+      if (
+        normalizeSearch(s.name).includes(q) ||
+        normalizeSearch(s.release_date).includes(q)
+      ) {
+        out.push(s);
+        if (out.length >= 50) break;
+      }
+    }
+    return out;
+  }, [tab, uniqueSeries, query]);
 
   const handleEnterFirst = () => {
     if (tab === 'live' && channelResults[0]) {
@@ -153,7 +197,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
             onClick={() => setTab('movies')}
           >
             <Film size={15} />
-            <span>Filmes{movies.length > 0 ? ` (${movies.length})` : ''}</span>
+            <span>Filmes{uniqueMovies.length > 0 ? ` (${uniqueMovies.length})` : ''}</span>
           </button>
           <button
             type="button"
@@ -161,7 +205,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
             onClick={() => setTab('series')}
           >
             <Tv2 size={15} />
-            <span>Séries{series.length > 0 ? ` (${series.length})` : ''}</span>
+            <span>Séries{uniqueSeries.length > 0 ? ` (${uniqueSeries.length})` : ''}</span>
           </button>
         </div>
 
