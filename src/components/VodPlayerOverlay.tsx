@@ -140,7 +140,7 @@ export const VodPlayerOverlay: React.FC<VodPlayerOverlayProps> = ({
     if (nextEpCountdown <= 0) {
       setNextEpCountdown(null);
       if (hasNextEp) {
-        onSelectEpisodeIndex(currentEpIdx + 1);
+        switchEpisodeTo(currentEpIdx + 1);
       }
       return;
     }
@@ -170,6 +170,20 @@ export const VodPlayerOverlay: React.FC<VodPlayerOverlayProps> = ({
       }
     },
     [duration, hasNextEp, isSeries, onSaveProgress],
+  );
+
+  const switchEpisodeTo = useCallback(
+    (index: number) => {
+      emitProgress(true);
+      const video = videoRef.current;
+      if (video && onScrobble) {
+        const d = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : duration;
+        const pct = d > 0 ? (video.currentTime / d) * 100 : 0;
+        onScrobble('stop', pct);
+      }
+      onSelectEpisodeIndex?.(index);
+    },
+    [duration, emitProgress, onScrobble, onSelectEpisodeIndex],
   );
 
   const handleClosePlayer = useCallback(() => {
@@ -243,9 +257,9 @@ export const VodPlayerOverlay: React.FC<VodPlayerOverlayProps> = ({
       } else if (ctrl === 'forward') {
         seekBy(15);
       } else if (ctrl === 'prev_ep' && hasPrevEp) {
-        onSelectEpisodeIndex(currentEpIdx - 1);
+        switchEpisodeTo(currentEpIdx - 1);
       } else if (ctrl === 'next_ep' && hasNextEp) {
-        onSelectEpisodeIndex(currentEpIdx + 1);
+        switchEpisodeTo(currentEpIdx + 1);
       } else if (ctrl === 'ep_list' && isSeries) {
         setDrawerEpisodeIdx(currentEpIdx);
         setEpisodesDrawerOpen((v) => !v);
@@ -287,7 +301,7 @@ export const VodPlayerOverlay: React.FC<VodPlayerOverlayProps> = ({
           e.stopPropagation();
           if (nextEpFocusBtn === 'play' && hasNextEp) {
             setNextEpCountdown(null);
-            onSelectEpisodeIndex(currentEpIdx + 1);
+            switchEpisodeTo(currentEpIdx + 1);
           } else {
             setNextEpCountdown(null);
           }
@@ -320,7 +334,7 @@ export const VodPlayerOverlay: React.FC<VodPlayerOverlayProps> = ({
           e.preventDefault();
           e.stopPropagation();
           setEpisodesDrawerOpen(false);
-          onSelectEpisodeIndex(drawerEpisodeIdx);
+          switchEpisodeTo(drawerEpisodeIdx);
           return;
         }
         return;
@@ -716,7 +730,7 @@ export const VodPlayerOverlay: React.FC<VodPlayerOverlayProps> = ({
               className={`vod-ctrl-btn is-primary ${nextEpFocusBtn === 'play' ? 'has-focus' : ''}`}
               onClick={() => {
                 setNextEpCountdown(null);
-                onSelectEpisodeIndex(currentEpIdx + 1);
+                switchEpisodeTo(currentEpIdx + 1);
               }}
             >
               <Play size={16} />
@@ -773,7 +787,7 @@ export const VodPlayerOverlay: React.FC<VodPlayerOverlayProps> = ({
                     }`}
                     onClick={() => {
                       setEpisodesDrawerOpen(false);
-                      onSelectEpisodeIndex(idx);
+                      switchEpisodeTo(idx);
                     }}
                   >
                     <span className="series-ep-num">E{ep.episodeNum}</span>
