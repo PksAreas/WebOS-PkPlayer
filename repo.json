@@ -24,18 +24,18 @@
       "manifestUrl": "https://github.com/PksAreas/WebOS-PkPlayer/releases/latest/download/com.pkplayer.webos.manifest.json",
       "manifest": {
         "id": "com.pkplayer.webos",
-        "version": "1.6.0",
+        "version": "1.6.1",
         "type": "web",
         "title": "PkPlayer",
         "appDescription": "Player IPTV e VOD para LG webOS Smart TVs (Xtream Codes, M3U/M3U8, EPG XMLTV, Filmes e Séries).",
         "iconUri": "https://raw.githubusercontent.com/PksAreas/WebOS-PkPlayer/main/public/icon160.png",
         "sourceUrl": "https://github.com/PksAreas/WebOS-PkPlayer",
         "rootRequired": false,
-        "ipkUrl": "https://github.com/PksAreas/WebOS-PkPlayer/releases/latest/download/com.pkplayer.webos_1.6.0_all.ipk",
+        "ipkUrl": "https://github.com/PksAreas/WebOS-PkPlayer/releases/latest/download/com.pkplayer.webos_1.6.1_all.ipk",
         "ipkHash": {
-          "sha256": "1fc2d05ef30315e26484191b88d374c8b4bebe1913a90bea7e2ce8e45ef92fea"
+          "sha256": "845d9cf92ba0fd42279b51a453f637771dad6cc49a8854c35050912ed92d9b7f"
         },
-        "ipkSize": 345736
+        "ipkSize": 345734
       }
     }
   ]
